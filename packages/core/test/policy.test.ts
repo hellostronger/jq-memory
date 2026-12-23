@@ -106,6 +106,62 @@ describe('策略判定：拒绝优先、命中即停', () => {
   })
 })
 
+describe('scope 前缀通配', () => {
+  const prefixPolicy = parsePolicy({
+    version: 1,
+    principals: [{ id: 'service:bench', kind: 'service', roles: ['bench'] }],
+    rules: [
+      {
+        id: 'bench-prefix-allow',
+        effect: 'allow',
+        principals: ['role:bench'],
+        actions: ['recall', 'write'],
+        resources: ['scope:project:*'],
+        conditions: { classification: ['public', 'internal'] },
+      },
+      {
+        id: 'bench-prefix-deny',
+        effect: 'deny',
+        principals: ['role:bench'],
+        actions: ['recall', 'write'],
+        resources: ['scope:project:secret-*'],
+      },
+    ],
+  })
+  const bench: Principal = { id: 'service:bench', kind: 'service', roles: ['bench'], tenant: 't_bench' }
+
+  it('scope:project:* 放行任意 project 作用域', () => {
+    const d = evaluate(prefixPolicy, bench, 'recall', {
+      scope: 'project:locomo-conv-0',
+      classification: 'internal',
+    })
+    expect(d.effect).toBe('allow')
+    expect(d.ruleId).toBe('bench-prefix-allow')
+  })
+
+  it('更具体的前缀拒绝优先于通配放行', () => {
+    const d = evaluate(prefixPolicy, bench, 'recall', {
+      scope: 'project:secret-x',
+      classification: 'public',
+    })
+    expect(d.effect).toBe('deny')
+    expect(d.ruleId).toBe('bench-prefix-deny')
+  })
+
+  it('前缀通配不越出自身作用域类型', () => {
+    expect(
+      evaluate(prefixPolicy, bench, 'recall', { scope: 'user:u_1', classification: 'public' }).effect,
+    ).toBe('deny')
+  })
+
+  it('作用域权限推导带上允许前缀与拒绝前缀', () => {
+    const perms = computeScopePermissions(prefixPolicy, bench, 'recall')
+    expect([...perms.scopePrefixes.keys()]).toContain('project:')
+    expect([...perms.scopePrefixes.get('project:')!]).toEqual(['public', 'internal'])
+    expect([...perms.deniedPrefixes]).toContain('project:secret-')
+  })
+})
+
 describe('policy 解析与校验', () => {
   it('拒绝重复的规则 ID', () => {
     expect(() =>

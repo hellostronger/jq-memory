@@ -97,7 +97,7 @@
             "items": {
               "type": "string"
             },
-            "description": "scope:xxx / classification:xxx / owner:xxx / self / *"
+            "description": "scope:xxx / classification:xxx / owner:xxx / self / *；scope 支持末尾 * 前缀通配（如 scope:project:*、scope:project:locomo-*）"
           },
           "conditions": {
             "type": "object",

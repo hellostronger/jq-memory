@@ -1,0 +1,5 @@
+# 评测专用 token（仅本地基准使用，不要提交真实 token）
+tokens:
+  tok_bench:
+    principal: service:bench
+    tenant: t_bench

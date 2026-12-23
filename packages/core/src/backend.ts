@@ -16,6 +16,8 @@ import { isSharedScope, parseScope } from './scope.js'
 import { detectInjection, redact } from './redact.js'
 import { MemoryStore } from './store.js'
 import { buildRecallFilter, recall, type RecallRequest, type RecallResult } from './recall.js'
+import { LOCAL_HASH_EMBEDDER, type EmbeddingProvider } from './embedding.js'
+import type { ConflictRef } from './types.js'
 
 export type BackendErrorKind =
   | 'unauthenticated'
@@ -88,6 +90,10 @@ export interface BackendOptions {
   redactMode?: 'mask' | 'reject'
   /** 共享作用域写入是否走提议制 */
   proposalMode?: boolean
+  /** 同步嵌入器；默认本地哈希嵌入，传 null 关闭向量检索 */
+  embedding?: EmbeddingProvider | null
+  /** 异步嵌入模型（服务端预先算好向量）对应的模型 id */
+  vectorModel?: string
   now?: () => number
 }
 
@@ -98,6 +104,8 @@ export interface BackendOptions {
 export class MemoryBackend {
   readonly policy: Policy
   readonly store: MemoryStore
+  readonly embedding: EmbeddingProvider | null
+  readonly vectorModel: string | undefined
   private readonly redactMode: 'mask' | 'reject'
   private readonly proposalMode: boolean
   private readonly now: () => number
@@ -105,6 +113,8 @@ export class MemoryBackend {
   constructor(options: BackendOptions) {
     this.policy = options.policy
     this.store = options.store
+    this.embedding = options.embedding === undefined ? LOCAL_HASH_EMBEDDER : options.embedding
+    this.vectorModel = options.vectorModel ?? this.embedding?.id
     this.redactMode = options.redactMode ?? 'mask'
     this.proposalMode = options.proposalMode ?? true
     this.now = options.now ?? (() => Date.now())
@@ -176,6 +186,11 @@ export class MemoryBackend {
     const now = this.now()
     const validFrom = input.validFrom ?? now
     const validTo = input.ttlMs ? now + input.ttlMs : null
+    const embedding =
+      input.embedding ??
+      (this.embedding
+        ? { model: this.embedding.id, vector: this.embedding.embed(cleaned.text) }
+        : undefined)
 
     const result = this.store.transaction((): WriteResult => {
       if (input.subject && input.predicate) {
@@ -212,6 +227,7 @@ export class MemoryBackend {
             status,
             validFrom,
             ...(validTo ? { validTo } : {}),
+            ...(embedding ? { embedding } : {}),
           })
           return {
             fact,
@@ -238,9 +254,15 @@ export class MemoryBackend {
         status,
         validFrom,
         ...(validTo ? { validTo } : {}),
+        ...(embedding ? { embedding } : {}),
       })
       return { fact, op: status === 'pending' ? ('pending' as const) : ('add' as const) }
     })
+
+    if (input.subject && input.predicate) {
+      const conflicts = this.collectVisibleConflicts(principal, result.fact)
+      if (conflicts.length) result.conflicts = conflicts
+    }
 
     this.audit({
       principal,
@@ -252,8 +274,44 @@ export class MemoryBackend {
     return result
   }
 
+  /** 同 subject + predicate 不同取值的可见条目（写入后提示分歧，并列保留） */
+  private collectVisibleConflicts(principal: Principal, fact: Fact): ConflictRef[] {
+    if (!fact.subject || !fact.predicate) return []
+    const others = this.store.listActiveBySubjectPredicate(
+      principal.tenant,
+      fact.subject,
+      fact.predicate,
+    )
+    const conflicts: ConflictRef[] = []
+    const selfValue = fact.object ?? fact.content
+    for (const other of others) {
+      if (other.id === fact.id) continue
+      const decision = evaluate(this.policy, principal, 'recall', {
+        scope: other.scope,
+        classification: other.classification,
+      })
+      if (decision.effect !== 'allow') continue
+      const otherValue = other.object ?? other.content
+      if (otherValue === selfValue) continue
+      conflicts.push({
+        id: other.id,
+        scope: other.scope,
+        owner: other.owner,
+        object: other.object ?? null,
+        content: other.content,
+        createdAt: other.createdAt,
+      })
+    }
+    return conflicts
+  }
+
   /** 改对象 / 标失效 / 批准或拒绝共享层提议 */
-  updateFact(principal: Principal, id: string, patch: FactPatch): Fact {
+  updateFact(
+    principal: Principal,
+    id: string,
+    patch: FactPatch,
+    embedding?: { model: string; vector: number[] },
+  ): Fact {
     const fact = this.store.getFact(id)
     if (!fact || fact.deletedAt) throw new BackendError('not_found', '记忆不存在')
 
@@ -268,16 +326,25 @@ export class MemoryBackend {
     }
 
     const now = this.now()
-    const updated = this.store.updateFact(id, {
-      ...(patch.content !== undefined ? { content: patch.content } : {}),
-      ...(patch.object !== undefined ? { object: patch.object } : {}),
-      ...(patch.confidence !== undefined ? { confidence: patch.confidence } : {}),
-      ...(patch.importance !== undefined ? { importance: patch.importance } : {}),
-      ...(patch.classification !== undefined ? { classification: patch.classification } : {}),
-      ...(patch.approve ? { status: 'active' as const } : {}),
-      ...(patch.reject ? { status: 'rejected' as const } : {}),
-      ...(patch.invalidate ? { validTo: now } : {}),
-    })
+    const nextEmbedding =
+      embedding ??
+      (patch.content !== undefined && this.embedding
+        ? { model: this.embedding.id, vector: this.embedding.embed(patch.content) }
+        : undefined)
+    const updated = this.store.updateFact(
+      id,
+      {
+        ...(patch.content !== undefined ? { content: patch.content } : {}),
+        ...(patch.object !== undefined ? { object: patch.object } : {}),
+        ...(patch.confidence !== undefined ? { confidence: patch.confidence } : {}),
+        ...(patch.importance !== undefined ? { importance: patch.importance } : {}),
+        ...(patch.classification !== undefined ? { classification: patch.classification } : {}),
+        ...(patch.approve ? { status: 'active' as const } : {}),
+        ...(patch.reject ? { status: 'rejected' as const } : {}),
+        ...(patch.invalidate ? { validTo: now } : {}),
+      },
+      nextEmbedding,
+    )
     this.audit({ principal, action, scope: fact.scope, decision, resultCount: 1 })
     return updated!
   }
@@ -303,7 +370,10 @@ export class MemoryBackend {
 
   /** 召回：过滤在 SQL 里完成，应用层只打分裁剪并打决策轨迹 */
   recall(principal: Principal, request: RecallRequest): RecallResult {
-    const result = recall(this.store, this.policy, principal, request)
+    const result = recall(this.store, this.policy, principal, request, {
+      embedding: this.embedding,
+      vectorModel: this.vectorModel,
+    })
     const denied = result.trace.find((t) => t.effect === 'deny')
     this.audit({
       principal,

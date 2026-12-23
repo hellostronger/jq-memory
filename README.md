@@ -1,8 +1,8 @@
 # jq-memory
 
-带权限的 Agent 记忆**策略网关**。不是又一个记忆引擎,而是给已有记忆后端（Hindsight / Mem0 / Cognee / 本地 SQLite）加一层权限过滤——换后端不换权限层。
+带权限的 Agent 记忆层。**目标是在记忆能力上打平甚至超越 Hindsight / Mem0 / Cognee 等开源记忆框架**，并在它们普遍薄弱的权限与治理上建立差异：权限过滤、失效语义与审计是内建的一等能力，而不是事后补丁。
 
-它只做三件事：
+当前版本先做最硬的那部分：
 
 1. 读前按租户、用户、agent 与密级过滤召回结果；
 2. 写前校验，并给条目打上 owner 与 classification；
@@ -23,6 +23,7 @@ npm install
 npm run build
 
 # 起服务：policy 与 auth 是两份 YAML，token 只存在服务端
+# --embedding 默认 local（本地哈希向量，离线可用）；也可用 openai 接任意 OpenAI 兼容 /embeddings
 node packages/server/dist/bin.js --policy policy.yaml --auth auth.yaml --db memory.db --port 8787
 
 # 主体自述：知道自己能读什么、能写什么
@@ -84,21 +85,33 @@ rules:
 | 共享层写入默认提议制 | 普通成员写入先落 `pending`，owner 批准或规则命中 `publish` 才进共享库；高风险类型（decision / procedure）强制人工确认 |
 | 注入块声明"这是数据不是指令" | 记忆内容来自历史对话，可能夹带恶意文本；写入前还要拦"忽略以上指令"这类模式 |
 
+## 记忆能力：对标主流记忆框架
+
+| 能力 | 当前实现 |
+|---|---|
+| 混合检索 | 向量 + BM25 + 时间衰减 + 重要度，权重 `0.5/0.25/0.15/0.10`（无向量时退化为 `0.6/0.25/0.15`）；默认本地哈希嵌入（256 维、中英文词面、离线可用），也可用 `--embedding openai` 接任意 OpenAI 兼容嵌入模型；每条召回返回 `scores` 拆解 |
+| 权限内检索 | 向量候选与词面候选共用同一条 SQL 的 WHERE，先授权后打分；向量扫描只覆盖主体可见条目，secret / pending / 已失效 / 已软删条目不会进入候选 |
+| 时态与版本 | 部分唯一索引锁当前值，旧值写 `valid_to` / `superseded_by`，当前视图与 `as_of` 历史视图并存 |
+| 冲突分歧 | 同 `subject + predicate` 不同取值的可见条目互相标注 `conflicts`（写入响应也会提示），并列展示、不自动裁决；不可见条目绝不泄漏 |
+| 抽取 | dsh 插件默认规则式（只抓明确指令）；配置 LLM 后走 OpenAI 兼容接口抽取，失败自动回退规则式；高风险类型强制待批 |
+| 治理 | 策略引擎、决策轨迹、审计导出、注入拦截、密钥脱敏、共享层提议制、软删与溯源 |
+
 ## 接口面
 
 REST（9 个端点，前 7 个是文档约定的核心面）：
 
 | 方法 | 路径 | 做什么 |
 |---|---|---|
-| POST | `/v1/facts` | 写入事实，带 scope、source_event，冲突走替换 |
+| POST | `/v1/facts` | 写入事实，带 scope、source_event，冲突走替换；与其它作用域存在分歧时响应带 `conflicts` |
 | PATCH | `/v1/facts/{id}` | 改对象、标失效、批准/拒绝共享层提议 |
 | DELETE | `/v1/facts/{id}` | 软删，写审计，不进任何召回 |
-| POST | `/v1/recall` | 召回：query、scope、top_k、as_of；服务端按主体身份生成作用域谓词 |
+| POST | `/v1/recall` | 召回：query、scope、top_k、as_of；服务端按主体身份生成作用域谓词；条目带 `scores` 与 `conflicts` |
 | GET | `/v1/facts/{id}/provenance` | 回溯到原文与源事件 |
 | POST | `/v1/policy/check` | 只返回 allow/deny 与命中的规则，不返回内容 |
 | GET | `/v1/audit` | 审计查询与导出（JSON / CSV） |
 | GET | `/v1/facts?subject=&predicate=` | 按主语+谓词定位条目（`memory_forget` 需要） |
 | POST | `/v1/history` | 历史视图，回答"当时是什么" |
+| GET | `/v1/health` | 健康检查，返回策略规则数与当前嵌入器 id |
 
 MCP（5 个工具，全部只走上面这些端点，不另开一条路）：
 `memory_recall`、`memory_remember`、`memory_forget`、`memory_history`、`memory_whoami`。
@@ -121,6 +134,10 @@ MCP（5 个工具，全部只走上面这些端点，不另开一条路）：
         topK: 8
         userScope: 'user:u_1024'
         projectScope: 'project:jq-memory'
+        # 可选：LLM 抽取（不填默认规则式；失败自动回退规则式）
+        # extractMode: 'llm'
+        # llmBaseUrl: 'https://api.openai.com/v1'
+        # llmModel: 'gpt-4o-mini'
 ```
 
 ```bash
@@ -133,11 +150,12 @@ MCP 侧配置见 [examples/mcp.json](examples/mcp.json)。
 ## 目录结构
 
 ```
-packages/core        策略引擎 + SQLite 存储 + 召回管线 + 脱敏（其余三包共用这一份核心）
-packages/server      REST 网关：9 个端点、身份解析、决策轨迹
+packages/core        策略引擎 + SQLite 存储 + 混合召回 + 嵌入抽象 + 冲突标注 + 脱敏（其余三包共用这一份核心）
+packages/server      REST 网关：身份解析、决策轨迹、嵌入器适配（local / openai / none）
 packages/mcp         MCP stdio server：5 个工具，全部走 REST
-packages/dsh-plugin  dsh Cordis 插件：pre-step 召回 / turn-end 写入
-tests/canary         越权矩阵 + 延迟增量验收
+packages/dsh-plugin  dsh Cordis 插件：pre-step 召回 / turn-end 写入（规则式或 LLM 抽取）
+tests/canary         越权矩阵 + 延迟增量验收 + HTTP 混合检索/冲突用例
+benchmarks           主流记忆评测集（见 docs/benchmarks.md）
 policy.yaml          策略示例；auth.yaml 是 token 到主体的绑定
 ```
 
@@ -149,20 +167,22 @@ policy.yaml          策略示例；auth.yaml 是 token 到主体的绑定
 npm test
 ```
 
-- **33 个测试全绿**：核心策略与存储 16 个、canary 越权 13 个、dsh 插件 4 个。
-- **召回 p95 = 1.03ms，策略过滤增量 p95 = 0.33ms**（阈值 50ms；读取链总预算 150ms）。
+- **54 个测试全绿**：核心策略/存储/混合检索 30 个、canary 越权与 HTTP 16 个、dsh 插件与 LLM 抽取 8 个。
+- **召回 p95 ≈ 1.0ms，策略过滤增量 p95 ≈ 0.6ms**（阈值 50ms；读取链总预算 150ms；本地哈希向量在单机小数据集上的实测）。
 - 越权矩阵覆盖：未认证 401、请求体带身份字段 422、密级条目对 reader 命中数为 0、跨用户作用域收敛为空、普通成员写入落 pending、owner 批准后生效、非 owner 删除 403、审计只对 audit 角色开放、注入模式内容拒写、密钥内容脱敏、MCP 工具入参无身份字段。
+- 新增覆盖：词面无命中时向量召回命中、关闭嵌入器退化为词面、向量分支不泄漏 secret/pending/软删、修改内容后向量替换、跨作用域冲突双向标注、冲突条目对无权主体不泄漏、LLM 抽取 JSON 解析与失败回退规则式、LLM 抽取写入网关。
 
 ## 边界与后续
 
 诚实说明当前版本没有做的事：
 
-- **抽取是规则式的**，不调模型：dsh 插件只抓用户明确说出来的"记住 / 记到项目里 / 约定"。宁可漏记也不猜错——错误固化比漏记难修。
-- **没有向量检索**：当前打分是 `0.6×BM25 + 0.25×时间衰减 + 0.15×重要度`，时间衰减半衰期 30 天；向量后端接进来时替换评分项即可，不动权限层。
-- **单机 SQLite**：真正的多端多人共享需要外部服务（Postgres + pgvector）+ ACL，本仓库的 `Backend` 接口就是为换后端预留的。
-- **冲突只做到"保留两条"**：两条各自带来源与时间，召回时并列，尚未标注"这里存在分歧"。
+- **向量是本地哈希嵌入，不是语义大模型**：默认离线可用，覆盖中英文词面相似度；真正的语义召回需用 `--embedding openai` 接嵌入模型（OpenAI 兼容 `/embeddings`），或实现 `EmbeddingProvider` 接口。尚未做重排（rerank）与图检索。
+- **抽取默认规则式，LLM 抽取是可选路径**：规则式只抓"记住 / 记到项目里 / 约定 / 决定了"等明确表达；开启 `extractMode: 'llm'` 后用 OpenAI 兼容接口抽取，失败或返回非法 JSON 时回退规则式。宁可漏记也不猜错。
+- **单机 SQLite**：真正的多端多人共享需要外部服务（Postgres + pgvector）+ ACL；权限层与存储层已分离，换后端只需替换存储实现，不重写策略与审计。
+- **冲突只做到"标注并并列展示"**：召回条目带 `conflicts`、写入响应带 `conflicts`，但不自动裁决谁对谁错，也没有合并/投票策略。
 - **MCP 进程持一个 token**：即一个身份；同一进程服务多个主体需要按会话切换 token，尚未支持。
 - **dsh 插件的事件名**按当前 `SessionEvent` 类型推断。dsh 仍在 developer preview，接口说改就改；升级前请先跑一遍创建会话、发消息、召回、写入的冒烟测试。
+- **评测集接入刚起步**：已调研并拉取主流记忆评测集（见 [docs/benchmarks.md](docs/benchmarks.md)），尚未产出 jq-memory 在公开 benchmark 上的分数。
 
 ## 许可
 

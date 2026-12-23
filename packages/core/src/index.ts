@@ -1,4 +1,5 @@
 export * from './types.js'
+export * from './embedding.js'
 export * from './scope.js'
 export * from './policy.js'
 export * from './auth.js'

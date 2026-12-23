@@ -8,6 +8,7 @@ import type {
   RecallFilter,
   ScopeType,
 } from './types.js'
+import { cosineSimilarity, decodeVector, encodeVector } from './embedding.js'
 
 /**
  * SQLite 存储层。
@@ -68,6 +69,14 @@ END`,
   DELETE FROM memory_fts WHERE rowid = old.rowid;
   INSERT INTO memory_fts(rowid, content, subject) VALUES (new.rowid, new.content, coalesce(new.subject, ''));
 END`,
+  `CREATE TABLE IF NOT EXISTS memory_vectors (
+  fact_id    TEXT PRIMARY KEY,
+  model      TEXT NOT NULL,
+  dim        INTEGER NOT NULL,
+  vector     BLOB NOT NULL,
+  updated_at INTEGER NOT NULL
+)`,
+  `CREATE INDEX IF NOT EXISTS memory_subject_idx ON memory (tenant_id, subject, predicate, valid_to)`,
   `CREATE TABLE IF NOT EXISTS audit_log (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
   at           INTEGER NOT NULL,
@@ -109,6 +118,11 @@ export interface StoredRow {
   status: FactStatus
   deleted_at: number | null
   rank?: number
+  /** 向量相似度（0..1），仅向量召回分支填充 */
+  vec_sim?: number
+  vec_vector?: Uint8Array | null
+  vec_dim?: number | null
+  vec_model?: string | null
 }
 
 export function rowToFact(row: StoredRow): Fact {
@@ -147,6 +161,14 @@ export interface SearchOptions {
   topK: number
   /** 取候选的倍数，预算裁剪前先粗排 */
   candidateFactor?: number
+  /** 查询向量；提供时启用向量候选分支（仍受同一 WHERE 权限过滤约束） */
+  queryVector?: number[] | null
+  /** 查询向量对应的模型 id */
+  vectorModel?: string
+  /** 为缺少向量的历史条目惰性补算向量（本地同步嵌入器用） */
+  embed?: ((text: string) => number[] | null) | null
+  /** 向量分支最多扫描多少条已授权的当前条目 */
+  vectorScanLimit?: number
 }
 
 export interface WhereClause {
@@ -172,6 +194,18 @@ export function buildFilterWhere(filter: RecallFilter): WhereClause {
     params.push(scope.scopeType, scope.scopeId, ...classes)
   }
 
+  const scopeKeySql = "(m.scope_type || ':' || m.scope_id)"
+  for (const item of filter.scopePrefixes ?? []) {
+    const classes = item.classifications.filter((c) => !deniedClasses.includes(c))
+    if (!classes.length) continue
+    allowed.push(
+      '(' + scopeKeySql + ' LIKE ? AND m.classification IN (' +
+        classes.map(() => '?').join(', ') +
+        '))',
+    )
+    params.push(item.prefix + '%', ...classes)
+  }
+
   const wildcard = (filter.wildcardClassifications ?? []).filter((c) => !deniedClasses.includes(c))
   if (wildcard.length) {
     allowed.push('(m.classification IN (' + wildcard.map(() => '?').join(', ') + '))')
@@ -181,6 +215,10 @@ export function buildFilterWhere(filter: RecallFilter): WhereClause {
   for (const scope of filter.deniedScopes ?? []) {
     denied.push('(NOT (m.scope_type = ? AND m.scope_id = ?))')
     params.push(scope.scopeType, scope.scopeId)
+  }
+  for (const prefix of filter.deniedPrefixes ?? []) {
+    denied.push('(NOT (' + scopeKeySql + ' LIKE ?))')
+    params.push(prefix + '%')
   }
 
   let sql = allowed.length ? '(' + allowed.join(' OR ') + ')' : '(1 = 0)'
@@ -274,6 +312,7 @@ export class MemoryStore {
     validTo?: number | null
     supersededBy?: string | null
     id?: string
+    embedding?: { model: string; vector: number[] }
   }): Fact {
     const id = input.id ?? randomUUID()
     const now = Date.now()
@@ -306,7 +345,23 @@ export class MemoryStore {
       input.status,
       null,
     )
+    if (input.embedding) {
+      this.upsertVector(id, input.embedding.model, input.embedding.vector)
+    }
     return this.getFact(id)!
+  }
+
+  /** 写入/覆盖一条条目的向量 */
+  upsertVector(factId: string, model: string, vector: number[]): void {
+    this.stmt(
+      'INSERT INTO memory_vectors (fact_id, model, dim, vector, updated_at) VALUES (?,?,?,?,?)' +
+        ' ON CONFLICT(fact_id) DO UPDATE SET model = excluded.model, dim = excluded.dim,' +
+        ' vector = excluded.vector, updated_at = excluded.updated_at',
+    ).run(factId, model, vector.length, encodeVector(vector), Date.now())
+  }
+
+  deleteVector(factId: string): void {
+    this.stmt('DELETE FROM memory_vectors WHERE fact_id = ?').run(factId)
   }
 
   /** 顶替：旧记录写 valid_to 与 superseded_by，不物理删除 */
@@ -330,6 +385,7 @@ export class MemoryStore {
       status?: FactStatus
       validTo?: number | null
     },
+    embedding?: { model: string; vector: number[] },
   ): Fact | null {
     const current = this.getFact(id)
     if (!current) return null
@@ -347,6 +403,12 @@ export class MemoryStore {
       Date.now(),
       id,
     )
+    if (embedding) {
+      this.upsertVector(id, embedding.model, embedding.vector)
+    } else if (patch.content !== undefined && patch.content !== current.content) {
+      // 内容变了但没带新向量：删掉旧向量，召回时惰性补算（本地嵌入器）或退化到词面检索
+      this.deleteVector(id)
+    }
     return this.getFact(id)
   }
 
@@ -397,7 +459,72 @@ export class MemoryStore {
       push(this.stmt(sql).all(...likeParams, ...where.params, limit) as unknown as StoredRow[])
     }
 
-    return out.slice(0, limit)
+    // 向量候选分支：权限与失效过滤仍在同一条 SQL 的 WHERE 里，先授权后打分
+    const queryVector = options.queryVector
+    if (queryVector && queryVector.length) {
+      const model = options.vectorModel ?? 'local-hash-v1'
+      const scanLimit = Math.max(1, options.vectorScanLimit ?? 2000)
+      const sql =
+        'SELECT m.*, v.vector AS vec_vector, v.dim AS vec_dim, v.model AS vec_model' +
+        ' FROM memory m LEFT JOIN memory_vectors v ON v.fact_id = m.id AND v.model = ?' +
+        ' WHERE ' + where.sql + ' ORDER BY m.updated_at DESC LIMIT ?'
+      const rows = this.stmt(sql).all(
+        model,
+        ...where.params,
+        scanLimit,
+      ) as unknown as StoredRow[]
+
+      const scored: Array<{ row: StoredRow; sim: number }> = []
+      for (const row of rows) {
+        let vector: number[] | null = null
+        if (row.vec_vector) {
+          vector = decodeVector(row.vec_vector)
+        } else if (options.embed) {
+          const computed = options.embed(row.content)
+          if (computed && computed.length) {
+            vector = computed
+            // 惰性补写向量，下次召回直接复用
+            try {
+              this.upsertVector(row.id, model, computed)
+            } catch {
+              // 读路径上的缓存写入失败不影响本次召回
+            }
+          }
+        }
+        if (!vector) continue
+        const sim = cosineSimilarity(queryVector, vector)
+        if (sim <= 0) continue
+        scored.push({ row, sim })
+      }
+      scored.sort((a, b) => b.sim - a.sim)
+
+      const byId = new Map(out.map((r) => [r.id, r]))
+      for (const { row, sim } of scored.slice(0, limit)) {
+        const existing = byId.get(row.id)
+        if (existing) {
+          existing.vec_sim = sim
+        } else {
+          const next = { ...row, vec_sim: sim }
+          delete next.vec_vector
+          delete next.vec_dim
+          delete next.vec_model
+          byId.set(row.id, next)
+          out.push(next)
+        }
+      }
+    }
+
+    return out.slice(0, queryVector && queryVector.length ? limit * 2 : limit)
+  }
+
+  /** 同租户内同 subject + predicate 的所有当前有效条目（用于冲突/分歧标注） */
+  listActiveBySubjectPredicate(tenantId: string, subject: string, predicate: string): Fact[] {
+    const rows = this.stmt(
+      'SELECT * FROM memory WHERE tenant_id = ? AND subject = ? AND predicate = ?' +
+        " AND valid_to IS NULL AND deleted_at IS NULL AND status = 'active'" +
+        ' ORDER BY updated_at DESC',
+    ).all(tenantId, subject, predicate) as unknown as StoredRow[]
+    return rows.map(rowToFact)
   }
 
   /** 统计各类密级的候选数，用于给出"被哪条规则裁掉"的计数 */

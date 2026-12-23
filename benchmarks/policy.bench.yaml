@@ -1,0 +1,29 @@
+# 评测专用策略：只给基准服务使用，不要用于线上。
+# 允许 bench 主体读写任意 project:* 作用域，从而按对话/题目建独立 scope 隔离记忆。
+version: 1
+
+principals:
+  - id: service:bench
+    kind: service
+    roles: [bench, reader, owner]
+
+rules:
+  - id: bench-deny-secret
+    effect: deny
+    principals: ["*"]
+    actions: [recall, history]
+    resources: ["classification:secret"]
+
+  - id: bench-scope-all
+    effect: allow
+    principals: ["role:bench"]
+    actions: [recall, write, publish, forget, history, whoami, policy_check]
+    resources: ["scope:project:*"]
+    conditions:
+      classification: [public, internal]
+
+  - id: bench-audit
+    effect: allow
+    principals: ["role:bench"]
+    actions: [audit]
+    resources: ["*"]

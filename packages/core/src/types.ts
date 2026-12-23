@@ -10,6 +10,7 @@ export type ScopeType = 'session' | 'user' | 'project' | 'team'
 export type PolicyAction =
   | 'recall'
   | 'write'
+  | 'publish'
   | 'forget'
   | 'history'
   | 'audit'
@@ -127,6 +128,10 @@ export interface RecallFilter {
   tenantId: string
   /** 显式放行的作用域及其允许密级 */
   scopes: Array<{ scopeType: ScopeType; scopeId: string; classifications: Classification[] }>
+  /** 前缀通配放行（如 scope:project:* 或 scope:project:locomo-*） */
+  scopePrefixes?: Array<{ prefix: string; classifications: Classification[] }>
+  /** 被前缀通配拒绝的作用域 */
+  deniedPrefixes?: string[]
   /** 对所有作用域生效的密级限制 */
   wildcardClassifications?: Classification[]
   /** 被显式拒绝的作用域 */
@@ -157,6 +162,18 @@ export interface WriteFactInput {
   status?: FactStatus
   validFrom?: number
   ttlMs?: number
+  /** 调用方预先算好的向量（服务端异步嵌入模型用）；缺省时由核心同步嵌入器计算 */
+  embedding?: { model: string; vector: number[] }
+}
+
+/** 同 subject + predicate 但取值不同的另一条可见记忆 */
+export interface ConflictRef {
+  id: string
+  scope: string
+  owner: string
+  object: string | null
+  content: string
+  createdAt: number
 }
 
 export interface WriteResult {
@@ -164,6 +181,8 @@ export interface WriteResult {
   /** noop=同值重写；add=新增；supersede=顶替旧值；pending=落待批 */
   op: 'noop' | 'add' | 'supersede' | 'pending'
   supersededId?: string | null
+  /** 写入后与其它作用域/条目存在的分歧（并列保留，不自动裁决） */
+  conflicts?: ConflictRef[]
 }
 
 export interface FactPatch {

@@ -11,6 +11,7 @@ import {
   type Principal,
   type WriteFactInput,
 } from '@jq-memory/core'
+import type { AsyncEmbeddingProvider } from './embedding.js'
 
 /**
  * REST 层。接口设计只有一条铁律：主体不进参数。
@@ -35,6 +36,8 @@ export interface AppOptions {
   backend: MemoryBackend
   policy: Policy
   auth: AuthConfig
+  /** 可选异步嵌入器；提供时写路径与查询向量在路由层预计算 */
+  embedder?: AsyncEmbeddingProvider | null
 }
 
 interface Ctx {
@@ -98,6 +101,7 @@ function str(value: unknown): string | undefined {
 
 export function createApp(options: AppOptions) {
   const { backend, policy, auth } = options
+  const embedder = options.embedder ?? null
 
   const routes: Route[] = []
 
@@ -106,8 +110,19 @@ export function createApp(options: AppOptions) {
     routes.push({ method, pattern: regex, keys, handler })
   }
 
+  /** 嵌入失败时降级为纯词面检索，不阻塞读写 */
+  const safeEmbed = async (text: string): Promise<number[] | null> => {
+    if (!embedder || !text.trim()) return null
+    try {
+      const vector = await embedder.embed(text)
+      return vector.length ? vector : null
+    } catch {
+      return null
+    }
+  }
+
   // ---- 写入 ----
-  route('POST', '/v1/facts', (ctx) => {
+  route('POST', '/v1/facts', async (ctx) => {
     const body = ctx.body
     const input: WriteFactInput = {
       scope: String(body.scope ?? ''),
@@ -127,6 +142,10 @@ export function createApp(options: AppOptions) {
     }
     if (!input.scope) throw new BackendError('invalid', '缺少 scope')
     if (!input.content) throw new BackendError('invalid', '缺少 content')
+    if (embedder) {
+      const vector = await safeEmbed(input.content)
+      if (vector) input.embedding = { model: embedder.id, vector }
+    }
     const result = backend.writeFact(ctx.principal, input)
     return {
       id: result.fact.id,
@@ -135,11 +154,12 @@ export function createApp(options: AppOptions) {
       scope: result.fact.scope,
       classification: result.fact.classification,
       superseded_id: result.supersededId ?? null,
+      ...(result.conflicts?.length ? { conflicts: result.conflicts } : {}),
     }
   })
 
   // ---- 修改 / 失效 / 审批 ----
-  route('PATCH', '/v1/facts/:id', (ctx) => {
+  route('PATCH', '/v1/facts/:id', async (ctx) => {
     const body = ctx.body
     const patch: FactPatch = {
       ...(typeof body.content === 'string' ? { content: body.content } : {}),
@@ -154,7 +174,13 @@ export function createApp(options: AppOptions) {
         ? { classification: str(body.classification) as FactPatch['classification'] }
         : {}),
     }
-    const fact = backend.updateFact(ctx.principal, ctx.params.id!, patch)
+    const embedding =
+      embedder && patch.content !== undefined
+        ? await safeEmbed(patch.content).then((vector) =>
+            vector ? { model: embedder.id, vector } : undefined,
+          )
+        : undefined
+    const fact = backend.updateFact(ctx.principal, ctx.params.id!, patch, embedding)
     return {
       id: fact.id,
       status: fact.status,
@@ -192,10 +218,12 @@ export function createApp(options: AppOptions) {
   })
 
   // ---- 召回 ----
-  route('POST', '/v1/recall', (ctx) => {
+  route('POST', '/v1/recall', async (ctx) => {
     const body = ctx.body
+    const query = String(body.query ?? '')
+    const queryVector = embedder ? await safeEmbed(query) : null
     const result = backend.recall(ctx.principal, {
-      query: String(body.query ?? ''),
+      query,
       ...(str(body.scope) ? { scope: str(body.scope)! } : {}),
       ...(num(body.top_k) !== undefined ? { topK: num(body.top_k)! } : {}),
       ...(num(body.as_of) !== undefined ? { asOf: num(body.as_of)! } : {}),
@@ -203,6 +231,7 @@ export function createApp(options: AppOptions) {
       ...(num(body.min_confidence) !== undefined
         ? { minConfidence: num(body.min_confidence)! }
         : {}),
+      ...(queryVector ? { queryVector } : {}),
     })
     return {
       entries: result.entries,
@@ -294,7 +323,11 @@ export function createApp(options: AppOptions) {
   // ---- 主体自述 ----
   route('GET', '/v1/whoami', (ctx) => backend.whoami(ctx.principal))
 
-  route('GET', '/v1/health', () => ({ status: 'ok', policy_rules: policy.rules.length }))
+  route('GET', '/v1/health', () => ({
+    status: 'ok',
+    policy_rules: policy.rules.length,
+    embedding: embedder?.id ?? null,
+  }))
 
   const handler = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const url = new URL(req.url ?? '/', 'http://localhost')

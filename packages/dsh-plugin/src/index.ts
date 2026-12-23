@@ -1,4 +1,9 @@
-import { extractFacts, type ExtractorConfig } from './extractor.js'
+import {
+  extractFactsAuto,
+  type ExtractedFact,
+  type ExtractorConfig,
+  type LlmExtractorConfig,
+} from './extractor.js'
 
 /**
  * dsh 插件：只接两个点。
@@ -45,6 +50,13 @@ export interface PluginConfig {
   projectScope?: string
   /** 写入开关，默认只写显式指令 */
   writeEnabled?: boolean
+  /** 抽取模式：rules=规则式（默认）；llm=OpenAI 兼容接口，失败回退规则式 */
+  extractMode?: 'rules' | 'llm'
+  /** LLM 抽取配置；不填则读环境变量 JQ_MEMORY_LLM_BASE_URL / JQ_MEMORY_LLM_API_KEY / JQ_MEMORY_LLM_MODEL */
+  llmBaseUrl?: string
+  llmApiKey?: string
+  llmModel?: string
+  llmTimeoutMs?: number
 }
 
 const DEFAULTS = {
@@ -94,6 +106,20 @@ export function apply(ctx: DshContext, config: PluginConfig = {}): void {
     userScope: config.userScope ?? 'user:default',
     projectScope: config.projectScope ?? 'project:default',
   }
+  const llmModel = config.llmModel ?? process.env.JQ_MEMORY_LLM_MODEL ?? ''
+  const llmConfig: LlmExtractorConfig | undefined = llmModel
+    ? {
+        baseUrl:
+          config.llmBaseUrl ?? process.env.JQ_MEMORY_LLM_BASE_URL ?? 'https://api.openai.com/v1',
+        ...(config.llmApiKey ?? process.env.JQ_MEMORY_LLM_API_KEY
+          ? { apiKey: (config.llmApiKey ?? process.env.JQ_MEMORY_LLM_API_KEY)! }
+          : {}),
+        model: llmModel,
+        ...(config.llmTimeoutMs ? { timeoutMs: config.llmTimeoutMs } : {}),
+      }
+    : undefined
+  const extractMode: 'rules' | 'llm' =
+    config.extractMode ?? (llmConfig ? 'llm' : 'rules')
 
   // 读取链：每步之前召回，注入为一条消息（不唤醒 Agent）
   ctx.on('agent/pre-step', async (payload: AgentPayload) => {
@@ -130,7 +156,14 @@ export function apply(ctx: DshContext, config: PluginConfig = {}): void {
           .map((m) => m.content ?? '')
           .join('\n')
         if (!userText) return
-        const facts = extractFacts(userText, extractorConfig)
+        const facts: ExtractedFact[] = await extractFactsAuto(userText, extractorConfig, {
+          mode: extractMode,
+          ...(llmConfig ? { llm: llmConfig } : {}),
+          onLlmError: (err) =>
+            ctx.logger?.warn?.(
+              '[jq-memory] LLM 抽取失败，回退规则式: ' + String((err as Error)?.message ?? err),
+            ),
+        })
         for (const fact of facts) {
           await call(baseUrl, token, '/v1/facts', {
             method: 'POST',

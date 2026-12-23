@@ -110,6 +110,8 @@ export function facetMatches(
   const value = entry.slice(sep + 1)
   switch (kind) {
     case 'scope':
+      // scope:project:* / scope:project:locomo-* 前缀通配（只允许尾部 *）
+      if (value.endsWith('*')) return (target.scope ?? '').startsWith(value.slice(0, -1))
       return target.scope === value
     case 'classification':
       return target.classification === value
@@ -206,9 +208,12 @@ export function evaluate(
 export interface ScopePermissions {
   /** scope key -> 允许的密级集合 */
   scopes: Map<string, Set<Classification>>
+  /** scope 前缀（不含尾部 *）-> 允许的密级集合 */
+  scopePrefixes: Map<string, Set<Classification>>
   /** 对所有作用域生效的密级限制 */
   wildcard: Set<Classification> | null
   deniedScopes: Set<string>
+  deniedPrefixes: Set<string>
   deniedClassifications: Set<Classification>
   /** 命中全量拒绝规则 */
   denyAll: boolean
@@ -224,7 +229,9 @@ export function computeScopePermissions(
   action: string = 'recall',
 ): ScopePermissions {
   const scopes = new Map<string, Set<Classification>>()
+  const scopePrefixes = new Map<string, Set<Classification>>()
   const deniedScopes = new Set<string>()
+  const deniedPrefixes = new Set<string>()
   const deniedClassifications = new Set<Classification>()
   const wildcard = new Set<Classification>()
   let wildcardUsed = false
@@ -235,6 +242,14 @@ export function computeScopePermissions(
     if (!set) {
       set = new Set()
       scopes.set(key, set)
+    }
+    for (const c of classes) set.add(c)
+  }
+  const addPrefix = (prefix: string, classes: Classification[]) => {
+    let set = scopePrefixes.get(prefix)
+    if (!set) {
+      set = new Set()
+      scopePrefixes.set(prefix, set)
     }
     for (const c of classes) set.add(c)
   }
@@ -264,6 +279,7 @@ export function computeScopePermissions(
         if (principal.kind === 'user') addScope(principal.id, classes)
       } else if (kind === 'scope') {
         if (value === '*') addWildcard(classes)
+        else if (value.endsWith('*')) addPrefix(value.slice(0, -1), classes)
         else addScope(value, classes)
       } else if (kind === 'classification') {
         addWildcard([value as Classification])
@@ -298,9 +314,19 @@ export function computeScopePermissions(
       } else if (kind === 'scope') {
         if (value === '*') {
           scopes.clear()
+          scopePrefixes.clear()
           wildcard.clear()
           wildcardUsed = false
           denyAll = true
+        } else if (value.endsWith('*')) {
+          const prefix = value.slice(0, -1)
+          deniedPrefixes.add(prefix)
+          for (const key of [...scopes.keys()]) {
+            if (key.startsWith(prefix)) scopes.delete(key)
+          }
+          for (const key of [...scopePrefixes.keys()]) {
+            if (key.startsWith(prefix)) scopePrefixes.delete(key)
+          }
         } else {
           deniedScopes.add(value)
           scopes.delete(value)
@@ -315,8 +341,10 @@ export function computeScopePermissions(
 
   return {
     scopes,
+    scopePrefixes,
     wildcard: wildcardUsed ? wildcard : null,
     deniedScopes,
+    deniedPrefixes,
     deniedClassifications,
     denyAll,
   }

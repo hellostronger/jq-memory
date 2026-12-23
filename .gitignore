@@ -6,3 +6,5 @@ dist/
 *.db-journal
 logs/
 .env
+benchmarks/datasets/
+benchmarks/converted/

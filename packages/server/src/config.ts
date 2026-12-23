@@ -7,6 +7,8 @@ import {
   type Policy,
 } from '@jq-memory/core'
 
+import type { EmbeddingSettings } from './embedding.js'
+
 export interface ServerConfig {
   policy: Policy
   auth: AuthConfig
@@ -14,6 +16,7 @@ export interface ServerConfig {
   port: number
   redactMode: 'mask' | 'reject'
   proposalMode: boolean
+  embedding: EmbeddingSettings
 }
 
 /** 从 YAML 文件加载 policy 与 auth */
@@ -24,6 +27,7 @@ export function loadConfig(options: {
   port?: number
   redactMode?: 'mask' | 'reject'
   proposalMode?: boolean
+  embedding?: EmbeddingSettings
 }): ServerConfig {
   const policyDoc = parseYaml(readFileSync(options.policyPath, 'utf-8'))
   const authDoc = parseYaml(readFileSync(options.authPath, 'utf-8'))
@@ -34,5 +38,6 @@ export function loadConfig(options: {
     port: options.port ?? 8787,
     redactMode: options.redactMode ?? 'mask',
     proposalMode: options.proposalMode ?? true,
+    embedding: options.embedding ?? { provider: 'local' },
   }
 }

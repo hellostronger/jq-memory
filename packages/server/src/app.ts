@@ -1,0 +1,374 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import {
+  BackendError,
+  MemoryBackend,
+  extractBearerToken,
+  renderMemoryBlock,
+  resolvePrincipal,
+  type AuthConfig,
+  type FactPatch,
+  type Policy,
+  type Principal,
+  type WriteFactInput,
+} from '@jq-memory/core'
+
+/**
+ * REST 层。接口设计只有一条铁律：主体不进参数。
+ * 身份只来自 Authorization: Bearer；请求体里出现身份字段直接拒收。
+ */
+
+const IDENTITY_FIELDS = [
+  'user_id',
+  'userId',
+  'tenant_id',
+  'tenantId',
+  'owner',
+  'owner_id',
+  'principal',
+  'actor',
+  'as_user',
+  'asUser',
+  'identity',
+]
+
+export interface AppOptions {
+  backend: MemoryBackend
+  policy: Policy
+  auth: AuthConfig
+}
+
+interface Ctx {
+  method: string
+  path: string
+  query: URLSearchParams
+  body: Record<string, unknown>
+  principal: Principal
+  params: Record<string, string>
+}
+
+interface Route {
+  method: string
+  pattern: RegExp
+  keys: string[]
+  handler: (ctx: Ctx) => unknown | Promise<unknown>
+}
+
+const MAX_BODY = 1024 * 512
+
+function readBody(req: IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let size = 0
+    const chunks: Buffer[] = []
+    req.on('data', (chunk: Buffer) => {
+      size += chunk.length
+      if (size > MAX_BODY) {
+        reject(new BackendError('invalid', '请求体过大'))
+        req.destroy()
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf-8')))
+    req.on('error', reject)
+  })
+}
+
+function toPathTemplate(pattern: string): { regex: RegExp; keys: string[] } {
+  const keys: string[] = []
+  const source = pattern
+    .split('/')
+    .map((segment) => {
+      if (!segment.startsWith(':')) return segment.replace(/[.*+?^$(){}[\]|\\]/g, '\\$&')
+      keys.push(segment.slice(1))
+      return '([^/]+)'
+    })
+    .join('/')
+  return { regex: new RegExp('^' + source + '$'), keys }
+}
+
+function num(value: unknown): number | undefined {
+  if (value === undefined || value === null || value === '') return undefined
+  const n = Number(value)
+  return Number.isFinite(n) ? n : undefined
+}
+
+function str(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length ? value : undefined
+}
+
+export function createApp(options: AppOptions) {
+  const { backend, policy, auth } = options
+
+  const routes: Route[] = []
+
+  const route = (method: string, path: string, handler: Route['handler']) => {
+    const { regex, keys } = toPathTemplate(path)
+    routes.push({ method, pattern: regex, keys, handler })
+  }
+
+  // ---- 写入 ----
+  route('POST', '/v1/facts', (ctx) => {
+    const body = ctx.body
+    const input: WriteFactInput = {
+      scope: String(body.scope ?? ''),
+      content: String(body.content ?? ''),
+      ...(str(body.kind) ? { kind: str(body.kind) as WriteFactInput['kind'] } : {}),
+      ...(typeof body.subject === 'string' ? { subject: body.subject } : {}),
+      ...(typeof body.predicate === 'string' ? { predicate: body.predicate } : {}),
+      ...(typeof body.object === 'string' ? { object: body.object } : {}),
+      ...(num(body.confidence) !== undefined ? { confidence: num(body.confidence)! } : {}),
+      ...(num(body.importance) !== undefined ? { importance: num(body.importance)! } : {}),
+      ...(str(body.classification)
+        ? { classification: str(body.classification) as WriteFactInput['classification'] }
+        : {}),
+      ...(str(body.source_event) ? { sourceEvent: str(body.source_event) } : {}),
+      ...(str(body.source_session) ? { sourceSession: str(body.source_session) } : {}),
+      ...(num(body.ttl_ms) !== undefined ? { ttlMs: num(body.ttl_ms)! } : {}),
+    }
+    if (!input.scope) throw new BackendError('invalid', '缺少 scope')
+    if (!input.content) throw new BackendError('invalid', '缺少 content')
+    const result = backend.writeFact(ctx.principal, input)
+    return {
+      id: result.fact.id,
+      op: result.op,
+      status: result.fact.status,
+      scope: result.fact.scope,
+      classification: result.fact.classification,
+      superseded_id: result.supersededId ?? null,
+    }
+  })
+
+  // ---- 修改 / 失效 / 审批 ----
+  route('PATCH', '/v1/facts/:id', (ctx) => {
+    const body = ctx.body
+    const patch: FactPatch = {
+      ...(typeof body.content === 'string' ? { content: body.content } : {}),
+      ...(body.object === null ? { object: null } : {}),
+      ...(typeof body.object === 'string' ? { object: body.object } : {}),
+      ...(body.invalidate === true ? { invalidate: true } : {}),
+      ...(body.approve === true ? { approve: true } : {}),
+      ...(body.reject === true ? { reject: true } : {}),
+      ...(num(body.confidence) !== undefined ? { confidence: num(body.confidence)! } : {}),
+      ...(num(body.importance) !== undefined ? { importance: num(body.importance)! } : {}),
+      ...(str(body.classification)
+        ? { classification: str(body.classification) as FactPatch['classification'] }
+        : {}),
+    }
+    const fact = backend.updateFact(ctx.principal, ctx.params.id!, patch)
+    return {
+      id: fact.id,
+      status: fact.status,
+      valid_to: fact.validTo ?? null,
+      superseded_by: fact.supersededBy ?? null,
+    }
+  })
+
+  // ---- 软删 ----
+  route('DELETE', '/v1/facts/:id', (ctx) => {
+    const fact = backend.softDelete(ctx.principal, ctx.params.id!)
+    return { id: fact.id, deleted_at: fact.deletedAt ?? null, status: fact.status }
+  })
+
+  // ---- 按 subject + predicate 定位（memory_forget 需要） ----
+  route('GET', '/v1/facts', (ctx) => {
+    const subject = ctx.query.get('subject') ?? ''
+    const predicate = ctx.query.get('predicate') ?? ''
+    if (!subject || !predicate) throw new BackendError('invalid', '需要 subject 与 predicate')
+    const rows = backend.store.listFacts({
+      tenantId: ctx.principal.tenant,
+      limit: 200,
+    })
+    const matched = rows.filter((f) => f.subject === subject && f.predicate === predicate)
+    const allowed = []
+    for (const fact of matched) {
+      const decision = backend.policyCheck(ctx.principal, {
+        action: 'recall',
+        scope: fact.scope,
+        classification: fact.classification,
+      })
+      if (decision.effect === 'allow') allowed.push({ id: fact.id, scope: fact.scope })
+    }
+    return { facts: allowed }
+  })
+
+  // ---- 召回 ----
+  route('POST', '/v1/recall', (ctx) => {
+    const body = ctx.body
+    const result = backend.recall(ctx.principal, {
+      query: String(body.query ?? ''),
+      ...(str(body.scope) ? { scope: str(body.scope)! } : {}),
+      ...(num(body.top_k) !== undefined ? { topK: num(body.top_k)! } : {}),
+      ...(num(body.as_of) !== undefined ? { asOf: num(body.as_of)! } : {}),
+      ...(num(body.budget_tokens) !== undefined ? { budgetTokens: num(body.budget_tokens)! } : {}),
+      ...(num(body.min_confidence) !== undefined
+        ? { minConfidence: num(body.min_confidence)! }
+        : {}),
+    })
+    return {
+      entries: result.entries,
+      decision_trace: result.trace,
+      used_tokens: result.usedTokens,
+      budget_tokens: result.budgetTokens,
+      truncated: result.truncated,
+      candidates: result.candidates,
+      block: renderMemoryBlock(result.entries),
+    }
+  })
+
+  // ---- 历史视图 ----
+  route('POST', '/v1/history', (ctx) => {
+    const body = ctx.body
+    const subject = String(body.subject ?? '')
+    const predicate = String(body.predicate ?? '')
+    if (!subject || !predicate) throw new BackendError('invalid', '需要 subject 与 predicate')
+    const asOf = num(body.as_of) ?? Date.now()
+    const result = backend.history(ctx.principal, subject, predicate, asOf)
+    return {
+      entries: result.entries,
+      decision_trace: result.trace,
+      as_of: asOf,
+    }
+  })
+
+  // ---- 溯源 ----
+  route('GET', '/v1/facts/:id/provenance', (ctx) => {
+    const found = backend.provenance(ctx.principal, ctx.params.id!)
+    return {
+      id: found.fact.id,
+      content: found.fact.content,
+      scope: found.fact.scope,
+      classification: found.fact.classification,
+      owner: found.fact.owner,
+      source_event: found.fact.sourceEvent ?? null,
+      source_session: found.fact.sourceSession ?? null,
+      created_at: found.fact.createdAt,
+      valid_from: found.fact.validFrom ?? null,
+      valid_to: found.fact.validTo ?? null,
+      superseded: (found.superseded ?? []).map((f) => ({ id: f.id, content: f.content, valid_to: f.validTo })),
+      supersedes: (found.supersedes ?? []).map((f) => ({ id: f.id, content: f.content })),
+    }
+  })
+
+  // ---- 策略试算：只返回 allow/deny 与命中规则，不返回内容 ----
+  route('POST', '/v1/policy/check', (ctx) => {
+    const body = ctx.body
+    const action = String(body.action ?? '')
+    if (!action) throw new BackendError('invalid', '缺少 action')
+    const decision = backend.policyCheck(ctx.principal, {
+      action,
+      ...(str(body.scope) ? { scope: str(body.scope)! } : {}),
+      ...(str(body.classification) ? { classification: str(body.classification)! } : {}),
+    })
+    return { effect: decision.effect, rule_id: decision.ruleId, reason: decision.reason }
+  })
+
+  // ---- 审计查询与导出 ----
+  route('GET', '/v1/audit', (ctx) => {
+    const records = backend.auditQuery(ctx.principal, {
+      ...(ctx.query.get('principal') ? { principal: ctx.query.get('principal')! } : {}),
+      ...(ctx.query.get('action') ? { action: ctx.query.get('action')! } : {}),
+      ...(num(ctx.query.get('since')) !== undefined ? { since: num(ctx.query.get('since'))! } : {}),
+      ...(num(ctx.query.get('limit')) !== undefined ? { limit: num(ctx.query.get('limit'))! } : {}),
+    })
+    if (ctx.query.get('format') === 'csv') {
+      const header = 'id,at,tenant,principal,action,scope,effect,rule_id,reason,result_count'
+      const lines = records.map((r) =>
+        [
+          r.id,
+          new Date(r.at).toISOString(),
+          r.tenantId,
+          r.principal,
+          r.action,
+          r.scope ?? '',
+          r.effect,
+          r.ruleId ?? '',
+          r.reason,
+          r.resultCount ?? '',
+        ].join(','),
+      )
+      return { csv: [header, ...lines].join('\n') }
+    }
+    return { records }
+  })
+
+  // ---- 主体自述 ----
+  route('GET', '/v1/whoami', (ctx) => backend.whoami(ctx.principal))
+
+  route('GET', '/v1/health', () => ({ status: 'ok', policy_rules: policy.rules.length }))
+
+  const handler = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    const url = new URL(req.url ?? '/', 'http://localhost')
+    const method = req.method ?? 'GET'
+    const path = url.pathname
+
+    const send = (status: number, payload: unknown) => {
+      const text = JSON.stringify(payload ?? {})
+      res.writeHead(status, {
+        'content-type': 'application/json; charset=utf-8',
+        'content-length': Buffer.byteLength(text),
+      })
+      res.end(text)
+    }
+
+    try {
+      const matched = routes.find((r) => r.method === method && r.pattern.test(path))
+      if (!matched) {
+        send(404, { error: 'not_found', message: '未知端点' })
+        return
+      }
+
+      let body: Record<string, unknown> = {}
+      if (method === 'POST' || method === 'PATCH') {
+        const raw = await readBody(req)
+        if (raw.trim()) {
+          try {
+            body = JSON.parse(raw) as Record<string, unknown>
+          } catch {
+            send(422, { error: 'invalid', message: '请求体不是合法 JSON' })
+            return
+          }
+        }
+        // 铁律：主体不进参数
+        for (const field of IDENTITY_FIELDS) {
+          if (field in body) {
+            send(422, {
+              error: 'invalid',
+              message: '请求体里不允许出现身份字段: ' + field,
+            })
+            return
+          }
+        }
+      }
+
+      const token = extractBearerToken(req.headers as Record<string, string | string[] | undefined>)
+      const principal = resolvePrincipal(token, policy, auth)
+      if (!principal) {
+        send(401, { error: 'unauthenticated', message: '缺少或无效的 Authorization: Bearer' })
+        return
+      }
+
+      const m = matched.pattern.exec(path)!
+      const params: Record<string, string> = {}
+      matched.keys.forEach((key, i) => {
+        params[key] = decodeURIComponent(m[i + 1] ?? '')
+      })
+
+      const ctx: Ctx = { method, path, query: url.searchParams, body, principal, params }
+      const payload = await matched.handler(ctx)
+      send(200, payload)
+    } catch (err) {
+      if (err instanceof BackendError) {
+        send(err.status, {
+          error: err.code,
+          message: err.message,
+          ...(err.decision ? { decision: err.decision } : {}),
+          ...(err.trace ? { decision_trace: err.trace } : {}),
+        })
+        return
+      }
+      send(500, { error: 'internal', message: String((err as Error)?.message ?? err) })
+    }
+  }
+
+  return { handler, routes }
+}

@@ -1,0 +1,188 @@
+/**
+ * jq-memory 核心类型。
+ *
+ * 铁律：主体不进参数。谁在调用只由 Authorization: Bearer 决定，
+ * 请求体、MCP 入参、召回结果里都不出现可由调用方指定的 user_id / tenant_id / owner。
+ */
+
+export type ScopeType = 'session' | 'user' | 'project' | 'team'
+
+export type PolicyAction =
+  | 'recall'
+  | 'write'
+  | 'forget'
+  | 'history'
+  | 'audit'
+  | 'policy_check'
+  | 'whoami'
+
+export type Classification = 'public' | 'internal' | 'secret'
+
+export interface Principal {
+  /** 主体 ID，如 agent:coder-1 / user:u_1024 */
+  id: string
+  kind: 'user' | 'agent' | 'service' | 'system'
+  roles: string[]
+  /** 租户 ID，共享记忆的隔离单位 */
+  tenant: string
+}
+
+export interface PolicyPrincipal {
+  id: string
+  kind: Principal['kind']
+  roles?: string[]
+  tenant?: string
+}
+
+export interface PolicyRule {
+  id: string
+  effect: 'allow' | 'deny'
+  /** '*' | 主体 ID | 'role:xxx' */
+  principals: string[]
+  /** 动作名或 '*' */
+  actions: string[]
+  /** 资源面：scope:xxx / classification:xxx / owner:xxx / '*' */
+  resources?: string[]
+  conditions?: {
+    classification?: Classification[]
+    scope?: string[]
+  }
+}
+
+export interface Policy {
+  version: number
+  principals: PolicyPrincipal[]
+  rules: PolicyRule[]
+}
+
+export type FactKind = 'fact' | 'preference' | 'decision' | 'procedure' | 'episode'
+
+/** active=生效；pending=共享层提议待批；rejected=被拒；deleted=软删 */
+export type FactStatus = 'active' | 'pending' | 'rejected' | 'deleted'
+
+export interface Fact {
+  id: string
+  tenantId: string
+  scopeType: ScopeType
+  scopeId: string
+  /** scopeType:scopeId */
+  scope: string
+  kind: FactKind
+  subject?: string | null
+  predicate?: string | null
+  object?: string | null
+  /** 给模型看的自然语言 */
+  content: string
+  confidence: number
+  importance: number
+  /** 写入主体 */
+  owner: string
+  classification: Classification
+  sourceSession?: string | null
+  sourceEvent?: string | null
+  createdAt: number
+  updatedAt: number
+  validFrom?: number | null
+  /** NULL 表示当前有效 */
+  validTo?: number | null
+  supersededBy?: string | null
+  status: FactStatus
+  deletedAt?: number | null
+}
+
+export interface Decision {
+  effect: 'allow' | 'deny'
+  ruleId: string | null
+  reason: string
+  matchedScope?: string | null
+  matchedClassification?: string | null
+}
+
+export interface DecisionTraceEntry {
+  factId: string | null
+  scope?: string | null
+  classification?: string | null
+  effect: 'allow' | 'deny'
+  ruleId: string | null
+  reason: string
+}
+
+export interface AuditRecord {
+  id: number
+  at: number
+  tenantId: string
+  principal: string
+  action: string
+  scope?: string | null
+  effect: 'allow' | 'deny'
+  ruleId: string | null
+  reason: string
+  query?: string | null
+  resultCount?: number | null
+  trace?: string | null
+}
+
+/** 由策略推导出的召回过滤条件，交给后端翻译成自己的查询语言。 */
+export interface RecallFilter {
+  tenantId: string
+  /** 显式放行的作用域及其允许密级 */
+  scopes: Array<{ scopeType: ScopeType; scopeId: string; classifications: Classification[] }>
+  /** 对所有作用域生效的密级限制 */
+  wildcardClassifications?: Classification[]
+  /** 被显式拒绝的作用域 */
+  deniedScopes?: Array<{ scopeType: ScopeType; scopeId: string }>
+  /** 被显式拒绝的密级 */
+  deniedClassifications?: Classification[]
+  /** as-of 时间点；不传则只看当前视图 */
+  validAt?: number
+  /** 是否纳入提议中的共享条目 */
+  includePending?: boolean
+  /** 置信度下限，低于此值不注入 */
+  minConfidence?: number
+}
+
+export interface WriteFactInput {
+  scope: string
+  kind?: FactKind
+  subject?: string | null
+  predicate?: string | null
+  object?: string | null
+  content: string
+  confidence?: number
+  importance?: number
+  classification?: Classification
+  sourceSession?: string | null
+  sourceEvent?: string | null
+  /** 提议制：共享作用域写入默认待批 */
+  status?: FactStatus
+  validFrom?: number
+  ttlMs?: number
+}
+
+export interface WriteResult {
+  fact: Fact
+  /** noop=同值重写；add=新增；supersede=顶替旧值；pending=落待批 */
+  op: 'noop' | 'add' | 'supersede' | 'pending'
+  supersededId?: string | null
+}
+
+export interface FactPatch {
+  content?: string
+  object?: string | null
+  /** 直接标失效 */
+  invalidate?: boolean
+  /** 批准确认共享层提议 */
+  approve?: boolean
+  reject?: boolean
+  confidence?: number
+  importance?: number
+  classification?: Classification
+}
+
+export interface Provenance {
+  fact: Fact
+  /** 被这条顶替掉的历史记录 */
+  superseded?: Fact[]
+  /** 顶替了哪些历史记录 */
+  supersedes?: Fact[]
+}

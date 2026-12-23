@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "jq-memory": {
+      "command": "node",
+      "args": ["packages/mcp/dist/bin.js"],
+      "env": {
+        "JQ_MEMORY_URL": "http://127.0.0.1:8787",
+        "JQ_MEMORY_TOKEN": "tok_agent_coder1"
+      }
+    }
+  }
+}

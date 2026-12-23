@@ -1,0 +1,27 @@
+{
+  "name": "jq-memory",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "jq-memory — 带权限的 Agent 记忆策略网关（policy gateway）",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "clean": "tsc -b --clean",
+    "typecheck": "tsc -b --pretty false",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "server": "node packages/server/dist/bin.js",
+    "mcp": "node packages/mcp/dist/bin.js"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

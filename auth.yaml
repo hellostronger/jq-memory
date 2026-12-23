@@ -1,0 +1,17 @@
+# token 到主体的绑定。token 只存在服务端配置里，永远不进请求体。
+tokens:
+  tok_agent_coder1:
+    principal: agent:coder-1
+    tenant: t_acme
+  tok_agent_coder2:
+    principal: agent:coder-2
+    tenant: t_acme
+  tok_user_1024:
+    principal: user:u_1024
+    tenant: t_acme
+  tok_user_2048:
+    principal: user:u_2048
+    tenant: t_acme
+  tok_auditor:
+    principal: service:auditor
+    tenant: t_acme

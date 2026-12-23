@@ -1,0 +1,329 @@
+import type {
+  Classification,
+  Decision,
+  Policy,
+  PolicyRule,
+  Principal,
+} from './types.js'
+
+export const ALL_CLASSIFICATIONS: Classification[] = ['public', 'internal', 'secret']
+
+export class PolicyError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'PolicyError'
+  }
+}
+
+/** 被检查对象的资源面 */
+export interface PolicyTarget {
+  scope?: string | null
+  classification?: string | null
+  owner?: string | null
+}
+
+function asArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v) => typeof v === 'string') : []
+}
+
+/** 校验并归一化一份 policy 文档 */
+export function parsePolicy(input: unknown): Policy {
+  if (!input || typeof input !== 'object') throw new PolicyError('policy 必须是对象')
+  const doc = input as Record<string, unknown>
+  const version = typeof doc.version === 'number' ? doc.version : 1
+  if (version !== 1) throw new PolicyError('不支持的 policy 版本: ' + version)
+
+  const principalsRaw = Array.isArray(doc.principals) ? doc.principals : []
+  const principals = principalsRaw.map((p, i) => {
+    const item = (p ?? {}) as Record<string, unknown>
+    const id = typeof item.id === 'string' ? item.id : ''
+    if (!id) throw new PolicyError('principals[' + i + '] 缺少 id')
+    const kind = typeof item.kind === 'string' ? (item.kind as Principal['kind']) : 'service'
+    return {
+      id,
+      kind,
+      roles: asArray(item.roles),
+      ...(typeof item.tenant === 'string' ? { tenant: item.tenant } : {}),
+    }
+  })
+
+  const rulesRaw = Array.isArray(doc.rules) ? doc.rules : []
+  const seen = new Set<string>()
+  const rules = rulesRaw.map((r, i) => {
+    const item = (r ?? {}) as Record<string, unknown>
+    const id = typeof item.id === 'string' ? item.id : ''
+    if (!id) throw new PolicyError('rules[' + i + '] 缺少 id')
+    if (seen.has(id)) throw new PolicyError('规则 ID 重复: ' + id)
+    seen.add(id)
+    const effect = item.effect === 'allow' ? 'allow' : 'deny'
+    const rule: PolicyRule = {
+      id,
+      effect,
+      principals: asArray(item.principals),
+      actions: asArray(item.actions),
+    }
+    const resources = asArray(item.resources)
+    if (resources.length) rule.resources = resources
+    const conditions = (item.conditions ?? undefined) as Record<string, unknown> | undefined
+    if (conditions && typeof conditions === 'object') {
+      const cls = asArray(conditions.classification) as Classification[]
+      const sc = asArray(conditions.scope)
+      rule.conditions = {}
+      if (cls.length) rule.conditions.classification = cls
+      if (sc.length) rule.conditions.scope = sc
+    }
+    return rule
+  })
+
+  return { version, principals, rules }
+}
+
+export function ruleMatchesPrincipal(rule: PolicyRule, principal: Principal): boolean {
+  if (!rule.principals || rule.principals.length === 0) return true
+  return rule.principals.some((entry) => {
+    if (entry === '*') return true
+    if (entry === principal.id) return true
+    if (entry.startsWith('role:')) return principal.roles.includes(entry.slice(5))
+    return false
+  })
+}
+
+export function ruleMatchesAction(rule: PolicyRule, action: string): boolean {
+  if (!rule.actions || rule.actions.length === 0) return true
+  return rule.actions.includes('*') || rule.actions.includes(action)
+}
+
+/** 单个资源面是否命中目标。self 表示主体自己的作用域（用户读自己的空间） */
+export function facetMatches(
+  entry: string,
+  target: PolicyTarget,
+  principal?: Principal,
+): boolean {
+  if (entry === '*') return true
+  if (entry === 'self') {
+    if (!principal || !target.scope) return false
+    return target.scope === principal.id
+  }
+  const sep = entry.indexOf(':')
+  if (sep < 0) return false
+  const kind = entry.slice(0, sep)
+  const value = entry.slice(sep + 1)
+  switch (kind) {
+    case 'scope':
+      return target.scope === value
+    case 'classification':
+      return target.classification === value
+    case 'owner':
+      return target.owner === value
+    default:
+      return false
+  }
+}
+
+/** 规则里的资源面必须全部命中目标（合取） */
+export function ruleMatchesTarget(
+  rule: PolicyRule,
+  target: PolicyTarget,
+  principal?: Principal,
+): boolean {
+  if (!rule.resources || rule.resources.length === 0) return true
+  return rule.resources.every((entry) => facetMatches(entry, target, principal))
+}
+
+/**
+ * 条件里引用了目标没有的属性时不做判定：写入时还没有密级，
+ * 召回时每条事实都有密级，条件照常生效。
+ */
+export function ruleMatchesConditions(rule: PolicyRule, target: PolicyTarget): boolean {
+  const conditions = rule.conditions
+  if (!conditions) return true
+  if (conditions.classification && target.classification != null) {
+    if (!conditions.classification.includes(target.classification as Classification)) return false
+  }
+  if (conditions.scope && target.scope != null) {
+    if (!conditions.scope.includes(target.scope)) return false
+  }
+  return true
+}
+
+export function ruleMatches(
+  rule: PolicyRule,
+  principal: Principal,
+  action: string,
+  target: PolicyTarget,
+): boolean {
+  return (
+    ruleMatchesPrincipal(rule, principal) &&
+    ruleMatchesAction(rule, action) &&
+    ruleMatchesTarget(rule, target, principal) &&
+    ruleMatchesConditions(rule, target)
+  )
+}
+
+/**
+ * 判定：拒绝优先、命中即停。
+ * 先扫 deny 规则，命中即拒；再扫 allow 规则，命中即放行；都不命中则默认拒绝。
+ */
+export function evaluate(
+  policy: Policy,
+  principal: Principal,
+  action: string,
+  target: PolicyTarget,
+): Decision {
+  for (const rule of policy.rules) {
+    if (rule.effect !== 'deny') continue
+    if (ruleMatches(rule, principal, action, target)) {
+      return {
+        effect: 'deny',
+        ruleId: rule.id,
+        reason: 'deny_rule_matched',
+        matchedScope: target.scope ?? null,
+        matchedClassification: target.classification ?? null,
+      }
+    }
+  }
+  for (const rule of policy.rules) {
+    if (rule.effect !== 'allow') continue
+    if (ruleMatches(rule, principal, action, target)) {
+      return {
+        effect: 'allow',
+        ruleId: rule.id,
+        reason: 'allow_rule_matched',
+        matchedScope: target.scope ?? null,
+        matchedClassification: target.classification ?? null,
+      }
+    }
+  }
+  return {
+    effect: 'deny',
+    ruleId: null,
+    reason: 'no_matching_rule',
+    matchedScope: target.scope ?? null,
+    matchedClassification: target.classification ?? null,
+  }
+}
+
+export interface ScopePermissions {
+  /** scope key -> 允许的密级集合 */
+  scopes: Map<string, Set<Classification>>
+  /** 对所有作用域生效的密级限制 */
+  wildcard: Set<Classification> | null
+  deniedScopes: Set<string>
+  deniedClassifications: Set<Classification>
+  /** 命中全量拒绝规则 */
+  denyAll: boolean
+}
+
+/**
+ * 由策略推导主体的可读范围：每个作用域放行哪些密级。
+ * 这份结果是服务端生成的作用域谓词，客户端传什么都要收敛到这里。
+ */
+export function computeScopePermissions(
+  policy: Policy,
+  principal: Principal,
+  action: string = 'recall',
+): ScopePermissions {
+  const scopes = new Map<string, Set<Classification>>()
+  const deniedScopes = new Set<string>()
+  const deniedClassifications = new Set<Classification>()
+  const wildcard = new Set<Classification>()
+  let wildcardUsed = false
+  let denyAll = false
+
+  const addScope = (key: string, classes: Classification[]) => {
+    let set = scopes.get(key)
+    if (!set) {
+      set = new Set()
+      scopes.set(key, set)
+    }
+    for (const c of classes) set.add(c)
+  }
+  const addWildcard = (classes: Classification[]) => {
+    wildcardUsed = true
+    for (const c of classes) wildcard.add(c)
+  }
+
+  for (const rule of policy.rules) {
+    if (rule.effect !== 'allow') continue
+    if (!ruleMatchesPrincipal(rule, principal) || !ruleMatchesAction(rule, action)) continue
+    const classes = rule.conditions?.classification ?? ALL_CLASSIFICATIONS
+    const resources = rule.resources ?? []
+    if (resources.length === 0) {
+      addWildcard(classes)
+      continue
+    }
+    for (const entry of resources) {
+      if (entry === '*') {
+        addWildcard(classes)
+        continue
+      }
+      const sep = entry.indexOf(':')
+      const kind = sep < 0 ? '' : entry.slice(0, sep)
+      const value = sep < 0 ? '' : entry.slice(sep + 1)
+      if (entry === 'self') {
+        if (principal.kind === 'user') addScope(principal.id, classes)
+      } else if (kind === 'scope') {
+        if (value === '*') addWildcard(classes)
+        else addScope(value, classes)
+      } else if (kind === 'classification') {
+        addWildcard([value as Classification])
+      }
+    }
+  }
+
+  for (const rule of policy.rules) {
+    if (rule.effect !== 'deny') continue
+    if (!ruleMatchesPrincipal(rule, principal) || !ruleMatchesAction(rule, action)) continue
+    const resources = rule.resources ?? []
+    if (resources.length === 0) {
+      denyAll = true
+      continue
+    }
+    for (const entry of resources) {
+      if (entry === '*') {
+        scopes.clear()
+        wildcard.clear()
+        wildcardUsed = false
+        denyAll = true
+        continue
+      }
+      const sep = entry.indexOf(':')
+      const kind = sep < 0 ? '' : entry.slice(0, sep)
+      const value = sep < 0 ? '' : entry.slice(sep + 1)
+      if (entry === 'self') {
+        if (principal.kind === 'user') {
+          deniedScopes.add(principal.id)
+          scopes.delete(principal.id)
+        }
+      } else if (kind === 'scope') {
+        if (value === '*') {
+          scopes.clear()
+          wildcard.clear()
+          wildcardUsed = false
+          denyAll = true
+        } else {
+          deniedScopes.add(value)
+          scopes.delete(value)
+        }
+      } else if (kind === 'classification') {
+        deniedClassifications.add(value as Classification)
+        if (wildcardUsed) wildcard.delete(value as Classification)
+        for (const set of scopes.values()) set.delete(value as Classification)
+      }
+    }
+  }
+
+  return {
+    scopes,
+    wildcard: wildcardUsed ? wildcard : null,
+    deniedScopes,
+    deniedClassifications,
+    denyAll,
+  }
+}
+
+/** 主体可写的作用域（用于 memory_whoami） */
+export function writableScopes(policy: Policy, principal: Principal): string[] {
+  const perms = computeScopePermissions(policy, principal, 'write')
+  return [...perms.scopes.keys()].filter((key) => (perms.scopes.get(key)?.size ?? 0) > 0)
+}

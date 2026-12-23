@@ -1,0 +1,11 @@
+# dsh 插件接线：dsh web --patch ./examples/dsh.cordis.yml
+- insert:
+    - id: jq-memory
+      name: 'jq-memory'
+      config:
+        baseUrl: 'http://127.0.0.1:8787'
+        token: '${JQ_MEMORY_TOKEN}'
+        budgetTokens: 1200
+        topK: 8
+        userScope: 'user:u_1024'
+        projectScope: 'project:jq-memory'

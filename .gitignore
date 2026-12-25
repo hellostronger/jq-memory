@@ -1,6 +1,10 @@
 node_modules/
 dist/
 *.tsbuildinfo
+
+# Python 字节码（对照评测的适配器）
+__pycache__/
+*.pyc
 .DS_Store
 *.db
 *.db-journal
@@ -12,6 +16,9 @@ benchmarks/datasets/
 benchmarks/converted/
 benchmarks/models/
 benchmarks/.env.local
+
+# 对照评测用的隔离 Python 环境（不污染全局 Python，也不入库）
+benchmarks/.venv/
 
 # 其它工具在本目录留下的状态，不属于本项目
 .workbuddy-ai/

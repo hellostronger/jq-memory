@@ -234,6 +234,9 @@ export function collect(cases, emb, opts = {}) {
       collected.push({
         case: c,
         entries: res.entries,
+        // 候选池（已按当前权重排好序）：多系统对照评测用它算 hit@k，
+        // 保证 jq-memory 与外部框架用同一套名次口径。
+        pool: all.map((e) => ({ key: e.sourceEvent ?? null, score: e.score })),
         candidates: all.map((e) => ({
           key: e.sourceEvent ?? null,
           v: e.scores?.vector ?? null,

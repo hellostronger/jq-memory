@@ -15,7 +15,7 @@
 6. [我们从各家学了什么](#六我们从各家学了什么)
 7. [证据清单（可复现）](#七证据清单可复现)
 8. [未做源码级核实的项目](#八未做源码级核实的项目)
-9. [下一步：同 harness 的 head-to-head](#九下一步同-harness-的-head-to-head)
+9. [同 harness 的 head-to-head：已实现的对照评测](#九同-harness-的-head-to-head已实现的对照评测)
 
 ---
 
@@ -30,8 +30,8 @@ README 里的定位是：**在记忆能力上打平甚至超越 Hindsight / Mem0
 2. **我们凭什么说自己不差？**
 
 本文回答第一个问题，并给出第二个问题的**逐维度对照**；
-第二个问题的**跑分证据**目前还缺一块，见 [§九](#九下一步同-harness-的-head-to-head)——
-这一点必须说在前面，不能用源码对比冒充跑分对比。
+第二个问题的**跑分证据**见 [§九](#九同-harness-的-head-to-head已实现的对照评测)——
+那里给的是同一把尺子下的实测结果，同时也写清了它覆盖不到的部分（哪些框架没接、哪些口径没纳入）。
 
 ---
 
@@ -344,7 +344,7 @@ memory defense policy（detector / action / 排除标签）、`fact_budget` 的 
 | **冲突仲裁** | 持平。我们不裁决，Hindsight 也不裁决（只有证据计数），mem0 / Letta 反而更激进 | §4.2 |
 | **rerank / explain / 时间感知检索** | 小但真实。mem0 有 `rerank`、`explain`、`reference_date`、`show_expired`，我们都没有 | `mem0/memory/main.py` |
 | **BM25 归一化方式** | 小。mem0 用 sigmoid 保分差，我们用 rank min-max 只保序 | `mem0/utils/scoring.py` |
-| **head-to-head 跑分** | 大。**本文是源码级对比，不是同 harness 跑分对比** | §九 |
+| **head-to-head 跑分** | 已补上第一批（mem0 / LangGraph Store / 词面基线，LoCoMo 80 题）。但覆盖面仍窄：Cognee / Hindsight / Letta 没接，LLM 抽取路径未纳入，样本量还压在噪声地板附近 | §九 |
 | **生态与维护** | 不可比。我们是一个新项目 | — |
 
 ---
@@ -451,32 +451,99 @@ Supermemory、MemU、OpenMemory、Memary、Zep 的托管版（与 Graphiti 同�
 
 ---
 
-## 九、下一步：同 harness 的 head-to-head
+## 九、同 harness 的 head-to-head：已实现的对照评测
 
-本文是源码级对比。**要证明「打平甚至超越」，还缺跑在同一把尺子下的分数。**
+源码级对比之外，现在有了**跑在同一把尺子下的分数**：`benchmarks/run_head2head_bench.mjs` +
+`benchmarks/adapters/`。这一节给的是**实测结果**，不是计划。
 
-本仓库已经有这把尺子：`benchmarks/run_e2e_bench.mjs` 的 reader / judge 口径与 jq-eval 逐字一致，
-且 LoCoMo / LongMemEval 的数据集与评分函数已就位。
+### 9.1 公平性由代码保证
 
-要做的是把对照框架接进同一条链路：
+| 维度 | 怎么固定的 |
+|---|---|
+| 题目 | 同一份数据集、同一抽样（`--stride`） |
+| 语料 | 同一批种子条目，按 scope 分组，各系统拿到完全一样的输入 |
+| 向量 | 同一份预计算向量注入各框架（`--embeddings`）；不给时双方都用**逐字等价的本地哈希嵌入** |
+| 块 | 同一 `top_k` / `budget_tokens`，同一裁剪口径（`content token + 16`），同一渲染器（`e2e_common.mjs` 的 `renderBlock`） |
+| reader / judge | **同一份代码**：`run_e2e_bench.mjs` 与 `run_head2head_bench.mjs` 都从 `benchmarks/e2e_common.mjs` 取（`tests/canary/head2head.test.ts` 盯着这条） |
+| 块样式 | 统一 `lean`：`full` 里的 scope / 密级 / 置信度 是 jq-memory 独有的元数据，别家没有，塞进去等于让它们显示假信息 |
 
+写入路径统一为「**原文入库**」：mem0 的 LLM 裁判（ADD/UPDATE/DELETE）、Cognee 的图谱抽取、
+LangMem 的记忆管理者都不纳入本对照——每条语料一次 LLM 调用（6000 条 = 6000 次），
+成本高且带随机性，无法复现。**本对照测的是「同一份记忆，不同的检索与组装」。**
+
+### 9.2 实测（LoCoMo 分层抽样 80 题）
+
+环境：Windows 11 / Node 24 / Python 3.12 / **无 GPU**；语义向量 = 本地 bge-small-en-v1.5（384 维）；
+reader = judge = `DeepSeek-Flash`（本机 MCode 网关）；块样式 `lean`；`top_k=16` / `budget=2500`；
+候选池 64；提示词 `jqeval`；全部系统 0 失败。
+
+| 系统 | 检索 hit@1 | hit@5 | hit@20 | mrr@20 | 块 token | 端到端 F1 | reader 误拒答 |
+|---|---|---|---|---|---|---|---|
+| **jq-memory**（混合检索 + 可配权重） | **0.425** | **0.688** | **0.762** | **0.526** | 915 | 0.3681 | 25 |
+| mem0 1.0.0（纯向量检索） | 0.312 | 0.588 | 0.725 | 0.421 | 890 | 0.3593 | 28 |
+| LangGraph Store 语义检索（LangMem 底座） | 0.312 | 0.588 | 0.725 | 0.421 | 890 | 0.3548 | 28 |
+| 纯词面基线（无框架） | 0.225 | 0.487 | 0.662 | 0.344 | 1132 | 0.3268 | 31 |
+| jq-memory（同一系统再跑一遍 = 噪声地板） | 0.425 | 0.688 | 0.762 | 0.526 | 915 | **0.3781** | 26 |
+
+结果文件：`benchmarks/embedded/e2e-h2h-locomo.json`；运行日志：同目录 `.log`。
+
+### 9.3 三个结论
+
+**一、检索层的差距是确定的，而且赢在「混合」上。**
+
+jq-memory 的 hit@1 0.425 vs 纯向量的 0.312（+0.112），mrr@20 0.526 vs 0.421（+0.105）。
+检索层是确定性的（同样的输入必然同样的排序），没有 reader 噪声，这个差距可以直接采信。
+根因也清楚：mem0 1.0.0 的检索**只有向量一路**（BM25 混合是 GitHub `main` 分支才有的，
+本机装到的 1.0.0 里没有 `mem0/utils/scoring.py`），LoCoMo 有一批「问法与原文用词完全不同」的题，
+词面那一路缺席时就漏了（hit@20 0.725 vs 0.762）。
+
+**二、mem0 与 LangGraph Store 的检索指标一模一样——这反证了适配器是公平的。**
+
+两者都是「同一批向量 + 余弦相似度 + 取 top-k」，排序必然一致，所以 hit@k 完全相同
+（0.312 / 0.588 / 0.725 / 0.421）。如果适配器给它们喂了不同的向量或不同的语料，这里不可能对上。
+
+**三、端到端 F1 的差距落在噪声地板里，不能当结论。**
+
+同一个 jq-memory 跑两遍：0.3681 与 0.3781，**噪声地板 = 0.010**。
+jq-memory 与 mem0 的差是 0.009~0.019——**与噪声同量级**。
+也就是说：**「检索更强」并没有自动变成「答得更好」**，因为端到端分数的瓶颈是 reader 的行为
+（误拒答 25~31/80），reader 面对不同的块会犯不同的错，差来差去互相抵消。
+
+这正好印证了本仓库自己那条结论（[recall-weights.md](recall-weights.md) §7.2）：端到端的第一瓶颈是 reader，不是排序。
+所以「打平甚至超越」这句话，**目前站得住的是检索层与治理层**；端到端分数还不具备区分度——
+要做出更强的端到端主张，得先压 reader 的误拒答，或者把样本量拉到噪声地板以下（每组 400+ 题）。
+
+### 9.4 这一轮没覆盖的
+
+| 没覆盖 | 为什么 |
+|---|---|
+| 各框架的 **LLM 抽取路径** | 每条语料一次 LLM 调用（6000 条 = 6000 次），成本高且带随机性，无法复现 |
+| **Cognee / Hindsight / Letta** | Cognee 要 OpenAI 兼容端点 + 全量 LLM 抽取；Hindsight 的 PyPI 包在本机 wheel 构建失败；Letta 需要起 server 且写入走 agent 工具调用 |
+| **LongMemEval 对照** | 本轮只跑了 LoCoMo；LME 走 judge 口径，命令同构：`--dataset longmemeval --embeddings benchmarks/embedded/lme.json` |
+| **全量题数** | 80 题是抽样；网关账号级限流下全量对照要跑几小时 |
+| **LLM token 成本对比** | 这一轮网关的 usage 上报中途失真（同一批块，后三个系统报的 token 明显偏低），不能当成本结论；表里的「块 token」是本仓库自己算的，可信 |
+
+### 9.5 怎么复现
+
+```bash
+# 1) 对照环境（不污染全局 Python）
+python -m venv benchmarks/.venv --system-site-packages
+benchmarks/.venv/Scripts/python.exe -m pip install mem0ai langmem langgraph
+
+# 2) 先 dry-run 验链路（不调 LLM，不烧 token）
+node benchmarks/run_head2head_bench.mjs --dataset locomo \
+  --systems jq-memory,mem0,langmem,lexical-baseline \
+  --embeddings benchmarks/embedded/locomo.json --stride 20 --limit 80 --dry-run
+
+# 3) 正式对照（带一个重复的 jq-memory 量噪声地板）
+node benchmarks/run_head2head_bench.mjs --dataset locomo \
+  --systems jq-memory,mem0,langmem,lexical-baseline,jq-memory \
+  --embeddings benchmarks/embedded/locomo.json --stride 20 --limit 80 \
+  --llm gateway --rpm 40 --out benchmarks/embedded/e2e-h2h-locomo.json
 ```
-同一批题（LoCoMo 497 题分层抽样 / LongMemEval 250 题）
-  ├─ jq-memory：召回 → 记忆块 → DeepSeek 作答 → 官方 F1 / judge
-  ├─ mem0：    add → search → 取 top-k → 同样的块渲染 → 同一个 reader → 同一个 judge
-  ├─ Cognee：  ingest → cognify → search → 同上
-  └─ Hindsight: retain → recall → 同上
-```
 
-**三条必须守住的公平性条件**：
-
-1. **同一批题**、同一份数据集快照；
-2. **同一个 reader 与 judge**（同一个模型、同一段提示词、同一套解析），否则分数差可能全来自措辞——
-   本仓库自己就踩过这个坑：只改 reader 提示词最后一句，LoCoMo F1 从 0.3568 变成 0.5746；
-3. **同样的块预算**（同一 `budget_tokens`、同样的 token 估算），因为「证据进块率」才是端到端分数的主导变量。
-
-在此之前，本仓库能诚实主张的只有：**治理维度领先**（见 §4.4）、**打分可配**（见 §4.3）、
-**检索层在 LoCoMo / LongMemEval 上有一组可复现的数字**（见 [recall-weights.md](recall-weights.md)）。
+适配器协议、各框架的已知偏差、加新适配器的步骤，见
+[benchmarks/adapters/README.md](../benchmarks/adapters/README.md)。
 
 ---
 

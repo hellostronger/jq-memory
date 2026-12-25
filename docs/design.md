@@ -720,7 +720,7 @@ MCP 侧全部走 REST，不直接访问数据库（§3.3）。
 
 ## 十六、评测方法论
 
-### 16.1 四件工具
+### 16.1 五件工具
 
 | 脚本 | 干什么 | 需要 LLM |
 |---|---|---|
@@ -728,9 +728,14 @@ MCP 侧全部走 REST，不直接访问数据库（§3.3）。
 | `benchmarks/run_retrieval_bench.mjs` | 检索层 hit@k / mrr，`--grid` 权重网格搜索，`--stride` 分层抽样 | 否 |
 | `benchmarks/run_e2e_bench.mjs` | 端到端：召回 → 记忆块 → DeepSeek 作答 → 官方 F1 / judge | 是 |
 | `benchmarks/run_e2e_suite.mjs` | 一次跑完矩阵（matrix / size / style / lme 四组） | 是 |
+| `benchmarks/run_head2head_bench.mjs` | **多系统对照**：jq-memory vs 开源框架，同一批题/语料/向量/块预算/reader | 是（`--dry-run` 不需要） |
 
 另有两个诊断脚本：`attribute_e2e.mjs`（把每题按「证据有没有进块」拆开做归因）、
 `summarize_e2e.mjs`（输出自描述汇总表）、`diagnose_recall.mjs`（召回层诊断）、`mock_llm.mjs`（离线假 LLM）。
+
+**单系统与多系统共用同一份口径**：`benchmarks/e2e_common.mjs` 装着 LLM 接入、官方打分函数、
+reader/judge 提示词、记忆块渲染与预算裁剪，`run_e2e_bench.mjs` 与 `run_head2head_bench.mjs` 都从它取。
+这样「对照」不是两份长得像的代码，而是**同一份代码跑两遍**（`tests/canary/head2head.test.ts` 盯着这条）。
 
 ### 16.2 口径纪律
 
@@ -743,6 +748,9 @@ MCP 侧全部走 REST，不直接访问数据库（§3.3）。
 3. **嵌入模型必须写清**：哈希嵌入与真语义嵌入的分数没有可比性。
 4. **端到端是分层抽样**：LoCoMo 497 题、LongMemEval 250 题（网关账号级 RPM 限流约束）；检索层才是全量。
 5. **抽样要分层**：LoCoMo 五个题型各自有配额，不是简单随机。
+6. **对照评测的块样式用 lean**：`full` 里的 scope / 密级 / 置信度 是 jq-memory 独有的元数据，
+   别的框架没有，塞进去等于让它们显示假信息。
+7. **必须有噪声地板**：同一个系统跑两遍的差值就是 reader 的随机性抖动，小于它的差值不能当结论。
 
 ### 16.3 归因方法
 
@@ -798,12 +806,17 @@ MCP 侧全部走 REST，不直接访问数据库（§3.3）。
 - **dsh 插件的事件名**按当前 `SessionEvent` 类型推断。dsh 仍在 developer preview，升级前请先跑一遍创建会话、发消息、召回、写入的冒烟测试。
 - **抽取默认规则式**，只抓明确表达；LLM 抽取是可选路径，失败回退规则式。宁可漏记也不猜错。
 
-### 17.3 还没做的对比
+### 17.3 对照评测的边界
 
-本仓库的 [comparison.md](comparison.md) 是**源码级逐条对比**（读它们的代码与提示词原文），
-**不是同一 harness 下的跑分对比**——后者需要把 Mem0 / Cognee / Zep 各自接进
-`benchmarks/run_e2e_bench.mjs` 的 reader/judge 口径里。工作量不小，但这是「打平甚至超越」这个说法
-目前唯一还缺的证据。
+多系统对照（`run_head2head_bench.mjs` + `benchmarks/adapters/`）已经能跑，
+但覆盖与口径都有明确边界，见 [comparison.md](comparison.md) §九：
+
+- **写入路径统一为「原文入库」**：各框架的 LLM 抽取（mem0 的 ADD/UPDATE/DELETE 裁判、Cognee 的图谱抽取、
+  LangMem 的记忆管理者）成本高且带随机性，本对照不纳入——测的是「同一份记忆，不同的检索与组装」。
+- **已接**：mem0 1.0.0、LangGraph Store 语义检索、纯词面基线。
+- **未接**：Cognee（需要 OpenAI 兼容端点 + 每条语料一次 LLM 抽取）、Hindsight（PyPI 包在本机构建失败）、
+  Letta（需要起 server，且写入走 agent 工具调用）。
+- **样本量**：对照跑的是分层抽样（LoCoMo 80 题起），不是全量——网关限流下全量对照不现实。
 
 ---
 

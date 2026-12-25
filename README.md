@@ -199,7 +199,7 @@ JQ_MEMORY_WEIGHTS=semantic node packages/server/dist/bin.js ...
 
 端到端也跑通了（reader = `DeepSeek-Flash`，口径与 jq-eval 逐字一致）。**最大的旋钮不是权重，是召回块的大小**：同一套权重与提示词，只把 `top_k`/`budget_tokens` 从 8/1200 调到 24/4000，LoCoMo F1 从 0.5333 涨到 0.6106、LongMemEval judge 从 0.4960 涨到 0.6440——证据进块了，reader 就不用再拒答。默认档位据此从 8/1200 调到 **16/2500**。记忆块的**格式**也在影响分数：`block_style=lean`（只给内容）比默认的 `full` 分数更高（0.5868 → 0.6007）、token 少 56%——元数据对 reader 主要是噪声。有意思的结论是：**权重把排序改善了，端到端却几乎不涨**。LoCoMo 分层抽样 497 题上 hit@1 0.356→0.378、mrr@20 0.472→0.496，LongMemEval 250 题上 hit@1 0.912→0.940、hit@20 0.996→1.000、judge 0.556→0.576，可 LoCoMo 的端到端 F1 只从 0.3568 动到 0.3578。归因发现瓶颈在 reader：LoCoMo 497 题里 99 题、LongMemEval 250 题里 127 题，答案就在召回块里，却被回成「No information available」。同一个 reader 换个措辞（只要答案本身、不要解释），LoCoMo F1 直接从 0.357 涨到 0.575——**token-F1 对啰嗦的惩罚，比权重的收益大一个量级**。另外把召回块剪短（top_k 12→4）不但没让 reader 少拒答，误拒答反而从 99 涨到 144、F1 从 0.572 掉到 0.505——**拒答是被「答案压根没在块里」逼出来的，不是被无关条目吓出来的**。详见 [docs/recall-weights.md](docs/recall-weights.md) §7。
 
-自带两个评测 harness，都不依赖 jq-eval 后端：
+自带三个评测 harness，都不依赖 jq-eval 后端：
 
 ```bash
 # 1) 预计算语义向量（一次性；本地 bge-small-en-v1.5，CPU 可跑）
@@ -219,7 +219,23 @@ node benchmarks/run_e2e_bench.mjs --dataset locomo --llm gateway \
 # 4) 一次跑完整个矩阵（数据集 x 权重 x 提示词风格）
 #    --rpm 是客户端限速（网关是账号级限流），--stride 是分层抽样
 node benchmarks/run_e2e_suite.mjs --concurrency 4 --rpm 45
+
+# 5) 多系统对照：jq-memory vs 开源记忆框架（mem0 / LangGraph Store / 词面基线）
+#    同一批题、同一份语料、同一份向量、同一块预算、同一个 reader/judge
+#    --dry-run 只跑检索层与块统计，不调 LLM（不烧 token）
+node benchmarks/run_head2head_bench.mjs --dataset locomo \
+  --systems jq-memory,mem0,langmem,lexical-baseline \
+  --embeddings benchmarks/embedded/locomo.json --stride 20 --limit 80 --dry-run
+
+node benchmarks/run_head2head_bench.mjs --dataset locomo \
+  --systems jq-memory,mem0,langmem,lexical-baseline,jq-memory \
+  --embeddings benchmarks/embedded/locomo.json --stride 20 --limit 80 \
+  --llm gateway --rpm 40 --out benchmarks/embedded/e2e-h2h-locomo.json
 ```
+
+> 最后一个重复的 `jq-memory` 是**噪声地板**：同一套记忆、同一段提示词再跑一遍，
+> 两次的差值就是 reader 自身随机性的抖动——小于它的差值不能当结论。
+> 适配器协议与各框架的已知偏差见 [benchmarks/adapters/README.md](benchmarks/adapters/README.md)。
 
 细节与实测见 [docs/recall-weights.md](docs/recall-weights.md)。
 
@@ -232,7 +248,8 @@ packages/mcp         MCP stdio server：5 个工具，全部走 REST
 packages/dsh-plugin  dsh Cordis 插件：pre-step 召回 / turn-end 写入（规则式或 LLM 抽取）
 packages/sync        多端同步：合并内核 + 离线文件格式 + 同步引擎与 CLI
 tests/canary         越权矩阵 + 延迟增量验收 + HTTP 混合检索/冲突用例 + 同步与回归用例
-benchmarks           主流记忆评测集（见 docs/benchmarks.md）+ 自测 harness（embed_seeds.py 预计算向量 / run_retrieval_bench.mjs 检索层 + 网格搜索 / run_e2e_bench.mjs 端到端 / run_e2e_suite.mjs 矩阵 / attribute_e2e.mjs 归因拆分 / summarize_e2e.mjs 汇总）
+benchmarks           主流记忆评测集（见 docs/benchmarks.md）+ 自测 harness（embed_seeds.py 预计算向量 / run_retrieval_bench.mjs 检索层 + 网格搜索 / run_e2e_bench.mjs 端到端 / run_e2e_suite.mjs 矩阵 / attribute_e2e.mjs 归因拆分 / summarize_e2e.mjs 汇总 / run_head2head_bench.mjs 多系统对照）
+benchmarks/adapters  对照评测适配器：把开源记忆框架包成同一套 JSONL 协议（mem0 / LangGraph Store / 词面基线），见该目录 README.md
 policy.yaml          策略示例；auth.yaml 是 token 到主体的绑定
 ```
 

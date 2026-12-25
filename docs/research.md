@@ -2,6 +2,8 @@
 
 本文是对飞书文档《Agent 知识模块与 dsh 记忆改造方案》（2026-12-22，全文 9 节）的调研结论，以及它对本仓库设计的约束。原始文档是调研输入，本仓库是它的实现载体。
 
+> 延伸阅读：完整设计见 [design.md](design.md)；与主流开源记忆框架（mem0 / Zep-Graphiti / Hindsight / Letta / Cognee / LangMem）的源码级逐条对比见 [comparison.md](comparison.md)。
+
 ## 一句话定位
 
 **jq-memory 是带权限的 Agent 记忆层，目标是在记忆能力上打平甚至超越 Hindsight、Mem0、Cognee 等开源记忆框架**，并在它们普遍薄弱的权限与治理上建立差异：给记忆后端加权限过滤、写前校验与可导出审计，换后端不换权限层。当前先做最硬的三件事——读前过滤召回、写前校验并打 owner 与 classification、每次召回留审计；随后按里程碑 2 补齐混合检索、冲突标注与 LLM 抽取。

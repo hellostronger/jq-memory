@@ -9,7 +9,7 @@
 3. 每次召回留一条可导出的审计记录；
 4. 多端共享同一份记忆：本地优先、离线可写，联网自动合并（见 [docs/sync.md](docs/sync.md)）。
 
-> 设计依据见 [docs/research.md](docs/research.md)（对《Agent 知识模块与 dsh 记忆改造方案》的调研结论），接口契约见 [docs/api.md](docs/api.md)。
+> 设计依据见 [docs/research.md](docs/research.md)（对《Agent 知识模块与 dsh 记忆改造方案》的调研结论），完整设计见 [docs/design.md](docs/design.md)，接口契约见 [docs/api.md](docs/api.md)，与主流开源记忆框架的逐条对比见 [docs/comparison.md](docs/comparison.md)。
 
 ## 铁律：主体不进参数
 
@@ -88,6 +88,8 @@ rules:
 | 多端合并用版本序裁决，落在同一套内核 | 离线文件与在线同步是同一件事：把另一份副本的变更并进来；规则只有一套，落败方降级为历史而不是删除 |
 
 ## 记忆能力：对标主流记忆框架
+
+> 逐个框架的机制拆解与源码证据见 [docs/comparison.md](docs/comparison.md)：mem0 / Zep-Graphiti / Hindsight / Letta / Cognee / LangMem 六家，读的是源码与提示词原文，不是 README。
 
 | 能力 | 当前实现 |
 |---|---|
@@ -259,7 +261,7 @@ npm test
 - **冲突只做到"标注并并列展示"**：召回条目带 `conflicts`、写入响应带 `conflicts`，但不自动裁决谁对谁错，也没有合并/投票策略。
 - **MCP 进程持一个 token**：即一个身份；同一进程服务多个主体需要按会话切换 token，尚未支持。
 - **dsh 插件的事件名**按当前 `SessionEvent` 类型推断。dsh 仍在 developer preview，接口说改就改；升级前请先跑一遍创建会话、发消息、召回、写入的冒烟测试。
-- **评测集接入刚起步**：已调研并拉取主流记忆评测集（见 [docs/benchmarks.md](docs/benchmarks.md)），并自带检索层/端到端两个自测 harness（见 [docs/recall-weights.md](docs/recall-weights.md)）；端到端已在本机跑通（DeepSeek 官方 key 未到位时走 MCode 网关的 `DeepSeek-Flash`），但只在 LoCoMo / LongMemEval 上跑过，尚未与 Mem0 / Cognee / Zep 在同一 harness 下对齐比较。
+- **评测集接入刚起步**：已调研并拉取主流记忆评测集（见 [docs/benchmarks.md](docs/benchmarks.md)），并自带检索层/端到端两个自测 harness（见 [docs/recall-weights.md](docs/recall-weights.md)）；端到端已在本机跑通（DeepSeek 官方 key 未到位时走 MCode 网关的 `DeepSeek-Flash`），但只在 LoCoMo / LongMemEval 上跑过。与 Mem0 / Cognee / Hindsight / Zep 的**源码级逐条对比**已完成（[docs/comparison.md](docs/comparison.md)），但**同一 harness 下的跑分对比尚未做**——那是「打平甚至超越」这个说法目前唯一缺的证据。
 
 ## 许可
 

@@ -228,4 +228,10 @@ describe('抽取规则', () => {
     expect(extractFacts('记到项目里：统一用 pnpm', config)[0]!.scope).toBe('project:jq-memory')
     expect(extractFacts('今天天气不错', config)).toEqual([])
   })
+
+  it('只记事实本身：后半句是给 agent 的指令，不进记忆', () => {
+    const config = { userScope: 'user:u_1024', projectScope: 'project:jq-memory' }
+    expect(extractFacts('记住：我的代号是 mm-1。只要回复收到。', config)[0]!.content).toBe('我的代号是 mm-1')
+    expect(extractFacts('记住：我的代号是 mm-2', config)[0]!.content).toBe('我的代号是 mm-2')
+  })
 })

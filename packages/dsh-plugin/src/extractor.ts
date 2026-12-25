@@ -35,12 +35,24 @@ const RULES: Rule[] = [
   { pattern: /(?:决定了|拍板|定为)[：:,，\s]+(.+)/, scope: 'project', kind: 'decision' },
 ]
 
+/**
+ * 句子终止符。`记住：X。只要回复收到。` 里 `X` 才是要记的事实，
+ * 后半句是给 agent 的指令，存进去就是污染记忆。
+ */
+const SENTENCE_END = /[。！？；!?;]/
+
+/** 把捕获到的内容截到第一个句子终止符之前（没有终止符就整段留） */
+export function cutAtSentenceEnd(text: string): string {
+  const index = text.search(SENTENCE_END)
+  return index < 0 ? text : text.slice(0, index).trim()
+}
+
 export function extractFacts(text: string, config: ExtractorConfig): ExtractedFact[] {
   const out: ExtractedFact[] = []
   for (const rule of RULES) {
     const m = rule.pattern.exec(text ?? '')
     if (!m || !m[1]) continue
-    const content = m[1].trim()
+    const content = cutAtSentenceEnd(m[1].trim())
     if (!content || content.length > 500) continue
     // 会话层没配作用域键就不产出这条：宁可漏记，
     // 也不要把「只在本轮有效」的东西静默记进个人层长期保存。

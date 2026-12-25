@@ -150,6 +150,8 @@ write  | allow | user:u_1024 | self-write | 1
 | 注入自己再写自己 | 记忆块被当成用户输入 | 写侧按 `source.kind === 'user'` 过滤 |
 | headless 凭据服务被禁 | `MISSING_CREDENTIAL` | overlay 里重新启用 `credentials` |
 | 会话 id 抄错一位 | `--session-id` 报 `does not exist` | id 取自 `--json` 第一条事件，别手抄 |
+| dsh Windows 沙箱 `grantWrite` 报 Win32 5 | pwsh 工具整个不可用，模型陷在探索里会超时 | 与插件无关；模型行为差异会被放大 |
+| 规则式抽取整句都存 | 记忆里混进给 agent 的指令 | 在第一个句子终止符处截断（`cutAtSentenceEnd`） |
 
 ## 已知边界
 
@@ -157,3 +159,47 @@ write  | allow | user:u_1024 | self-write | 1
 - 会话层隔离的单位是写入主体：一个 agent 服务多用户时，属主都是那个 agent，
   `owner:self` 挡不住跨用户；要按终端用户隔离，得给每个用户独立 token，或把用户标识编进作用域键。
 - 插件只负责「取回 + 注入 + 落库」，权限判定全在服务端策略；dsh 侧拿到的记忆块已经是放行后的内容。
+## 换模型再测一遍：MiniMax M3.1-Flash
+
+同一个插件、同一套策略，只把模型路由换成 MiniMax：
+
+```powershell
+$env:JQ_MEMORY_TOKEN = 'tok_user_1024'
+dsh --profile headless `
+  --patch C:\Users\strong\.dsh\minimax-store-test.patch.yml `
+  --patch .\examples\dsh.cordis.yml `
+  --json "请记住：我的测试代号是 mm-flash-3182。只回复一句确认收到，不要调用任何工具。"
+```
+
+`minimax-store-test.patch.yml` 是本机已有的 patch（`llm-pi-ai` + `providers.minimax-cn` +
+`agent-default-model: {provider: minimax-cn, model: MiniMax-M3.1-Flash}`），另加
+`credentials: disabled: false`，让 `MINIMAX_API_KEY` 能从 `$DSH_HOME/.credentials.yaml` 解析。
+两个 `--patch` 是叠加的：先换模型路由，再挂 jq-memory 插件。
+
+结果：
+
+- 第一轮：agent 回「收到，已记住你的测试代号是 mm-flash-3182。」
+- 第二轮（同一会话、跨进程）：agent 回 **`mm-flash-3182`**，会话日志里能看到注入的
+  `user/message kind=jq-memory` 记忆块。
+
+**两点差异值得记下来**：
+
+1. **模型行为差异会被放大成超时**。MiniMax M3.1-Flash 把「请记住」当成任务去做：
+   连着 28 步调工具探索仓库、找记忆存储、试 MCP、试 shell；本机 dsh 的 Windows 沙箱在
+   `grantWrite(D:\jq-memory)` 上报 `SetNamedSecurityInfoW failed (Win32 5)`，pwsh 工具整个不可用，
+   模型陷在探索里直到 300s 超时。DeepSeek-Flash 那轮也调了工具，但很快就收尾。
+2. **插件不依赖模型行为**。那条超时的 run 里模型还在乱转，插件的写侧已经把
+   `我的测试代号是 mm-flash-3182` 落库了（来源 `session-8faec69f-…:user/message`）。
+   记忆由插件在 `user/message` 事件上落，不靠 agent 自觉。
+
+### 顺手修掉的一个抽取精度问题
+
+用 MiniMax 测的时候在会话日志里看到：规则式抽取把整句都存成了事实——
+
+```
+我的测试代号是 mm-flash-3182。只回复一句确认收到，不要调用任何工具。
+```
+
+后半句是给 agent 的指令，不是要记的东西。现在规则式抽取在第一个句子终止符
+（`。！？；!?;`）处截断（`extractor.ts` 的 `cutAtSentenceEnd`），LLM 抽取不动
+（它本来就返回原子事实）。改完实测：新写入的是 `我的测试代号是 mm-flash-3182-v2`，尾巴没了。

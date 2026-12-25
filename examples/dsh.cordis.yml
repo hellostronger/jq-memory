@@ -5,7 +5,9 @@
       config:
         baseUrl: 'http://127.0.0.1:8787'
         token: '${JQ_MEMORY_TOKEN}'
-        budgetTokens: 1200
-        topK: 8
+        # 注入预算与召回条数：实测档位（docs/recall-weights.md §7.6）。
+        # 调小会让记忆里没有答案，agent 只能靠猜或反问，白费一轮。
+        budgetTokens: 2500
+        topK: 16
         userScope: 'user:u_1024'
         projectScope: 'project:jq-memory'

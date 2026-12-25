@@ -55,12 +55,22 @@ export function parsePolicy(input: unknown): Policy {
     if (!id) throw new PolicyError('rules[' + i + '] 缺少 id')
     if (seen.has(id)) throw new PolicyError('规则 ID 重复: ' + id)
     seen.add(id)
-    const effect = item.effect === 'allow' ? 'allow' : 'deny'
+    // effect 必须显式给出：拼错就报错，而不是静默当成 deny 掩盖配置意图
+    if (item.effect !== 'allow' && item.effect !== 'deny') {
+      throw new PolicyError('规则 ' + id + ' 的 effect 必须是 allow 或 deny')
+    }
+    const effect = item.effect
+    // principals / actions 缺失会退化成 match-all（对所有人、所有动作放行），
+    // 与「拒绝优先、默认拒绝」的铁律相反，一律 fail-closed 报错。
+    const principals = asArray(item.principals)
+    if (!principals.length) throw new PolicyError('规则 ' + id + ' 缺少 principals')
+    const actions = asArray(item.actions)
+    if (!actions.length) throw new PolicyError('规则 ' + id + ' 缺少 actions')
     const rule: PolicyRule = {
       id,
       effect,
-      principals: asArray(item.principals),
-      actions: asArray(item.actions),
+      principals,
+      actions,
     }
     const resources = asArray(item.resources)
     if (resources.length) rule.resources = resources
@@ -79,7 +89,8 @@ export function parsePolicy(input: unknown): Policy {
 }
 
 export function ruleMatchesPrincipal(rule: PolicyRule, principal: Principal): boolean {
-  if (!rule.principals || rule.principals.length === 0) return true
+  // 空 principals 视为不匹配：构造不出「这条规则对谁生效」时必须拒绝，而不是放行所有人
+  if (!rule.principals || rule.principals.length === 0) return false
   return rule.principals.some((entry) => {
     if (entry === '*') return true
     if (entry === principal.id) return true
@@ -89,7 +100,8 @@ export function ruleMatchesPrincipal(rule: PolicyRule, principal: Principal): bo
 }
 
 export function ruleMatchesAction(rule: PolicyRule, action: string): boolean {
-  if (!rule.actions || rule.actions.length === 0) return true
+  // 空 actions 视为不匹配：同上，fail-closed
+  if (!rule.actions || rule.actions.length === 0) return false
   return rule.actions.includes('*') || rule.actions.includes(action)
 }
 

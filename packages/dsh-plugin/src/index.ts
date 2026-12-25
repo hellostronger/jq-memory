@@ -40,9 +40,9 @@ export interface PluginConfig {
   baseUrl?: string
   /** 该 agent 的 token，身份只由它决定 */
   token?: string
-  /** 注入预算（token），默认 1200 */
+  /** 注入预算（token），默认 2500（实测档位，见 docs/recall-weights.md §7.6） */
   budgetTokens?: number
-  /** 召回条数，默认 8 */
+  /** 召回条数，默认 16（实测档位，见 docs/recall-weights.md §7.6） */
   topK?: number
   /** 个人作用域键 */
   userScope?: string
@@ -59,10 +59,12 @@ export interface PluginConfig {
   llmTimeoutMs?: number
 }
 
+// 默认档位与核心层保持一致（16/2500）：块太小会让注入的记忆里没有答案，
+// agent 只能靠猜或者反问，白白浪费一轮。实测见 docs/recall-weights.md §7.6。
 const DEFAULTS = {
   baseUrl: 'http://127.0.0.1:8787',
-  budgetTokens: 1200,
-  topK: 8,
+  budgetTokens: 2500,
+  topK: 16,
 }
 
 async function call(

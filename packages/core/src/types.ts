@@ -16,6 +16,8 @@ export type PolicyAction =
   | 'audit'
   | 'policy_check'
   | 'whoami'
+  /** 多端同步：推送/拉取变更 */
+  | 'sync'
 
 export type Classification = 'public' | 'internal' | 'secret'
 
@@ -89,7 +91,38 @@ export interface Fact {
   supersededBy?: string | null
   status: FactStatus
   deletedAt?: number | null
+  /** 写入该版本的设备标识；多端同步时用于同值裁决的 tie-break */
+  deviceId?: string
+  /** 逻辑时钟；多端同步时与 deviceId 一起构成版本序（越大越新） */
+  clock?: number
 }
+
+/** 同步动作：把一份副本的变更推给服务端 */
+export type ChangeOp = 'upsert' | 'delete'
+
+/**
+ * 一条变更记录。多端同步与离线文件传输共用这一个结构：
+ * 文件导入、在线推送、在线拉取都是同一批 ChangeRecord 的不同搬运方式。
+ */
+export interface ChangeRecord {
+  /** 变更在源副本 change_log 里的序号；跨副本不保证唯一，仅用于本地游标 */
+  seq?: number
+  tenantId: string
+  /** 写入这条的主体（同步时据此还原授权上下文） */
+  principal: string
+  /** 写入这条的设备 */
+  deviceId: string
+  /** 逻辑时钟 */
+  clock: number
+  op: ChangeOp
+  factId: string
+  /** upsert 时的完整条目；delete 时为 null */
+  fact?: Fact | null
+  at: number
+}
+
+/** 增量同步游标：change_log 的 seq */
+export type SyncCursor = number
 
 export interface Decision {
   effect: 'allow' | 'deny'

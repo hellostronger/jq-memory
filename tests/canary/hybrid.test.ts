@@ -8,6 +8,8 @@ import {
   MemoryStore,
   parseAuthConfig,
   parsePolicy,
+  DEFAULT_TOP_K,
+  DEFAULT_BUDGET_TOKENS,
   type AuthConfig,
   type Policy,
 } from '@jq-memory/core'
@@ -15,6 +17,12 @@ import { createApp } from '../../packages/server/src/app.js'
 import { createAsyncEmbedder } from '../../packages/server/src/embedding.js'
 
 /** HTTP 面：混合检索、冲突标注、嵌入器配置在真实网关上的行为 */
+
+/**
+ * 召回默认档位是实测调出来的（2026-12，LoCoMo / LongMemEval）：
+ * 块太小 → 证据不在块里 → reader 只能拒答 → 端到端分数被拖垮。
+ * 曲线见 docs/recall-weights.md §7.6。要改默认，先看那张表。
+ */
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 const policy: Policy = parsePolicy(parseYaml(readFileSync(ROOT + 'policy.yaml', 'utf-8')))
@@ -114,5 +122,31 @@ describe('HTTP：混合检索与冲突标注', () => {
     const readerProject = readerRecall.body.entries.find((e: any) => e.id === projectFactId)
     expect(readerProject?.conflicts).toBeUndefined()
     expect(JSON.stringify(readerRecall.body)).not.toContain('Excel')
+  })
+})
+
+describe('召回默认档位', () => {
+  it('默认 top_k=16 / budget_tokens=2500（实测调出来的，见 docs/recall-weights.md §7.6）', () => {
+    expect(DEFAULT_TOP_K).toBe(16)
+    expect(DEFAULT_BUDGET_TOKENS).toBe(2500)
+  })
+
+  it('HTTP 召回不传 top_k 时按默认预算走', async () => {
+    const res = await api(OWNER, 'POST', '/v1/recall', { query: '导出格式' })
+    expect(res.status).toBe(200)
+    expect(res.body.budget_tokens).toBe(DEFAULT_BUDGET_TOKENS)
+  })
+
+  it('block_style=lean 的记忆块只给内容，默认 full 带元数据', async () => {
+    const full = await api(OWNER, 'POST', '/v1/recall', { query: '导出格式' })
+    const lean = await api(OWNER, 'POST', '/v1/recall', { query: '导出格式', block_style: 'lean' })
+    expect(String(full.body.block)).toContain('scope=')
+    expect(String(lean.body.block)).not.toContain('scope=')
+    expect(String(lean.body.block)).toContain('CSV')
+  })
+
+  it('block_style=lean 也要保留冲突标注：治理承诺不能丢', async () => {
+    const lean = await api(OWNER, 'POST', '/v1/recall', { query: '导出格式', block_style: 'lean' })
+    expect(String(lean.body.block)).toContain('存在分歧')
   })
 })

@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import type {
   AuditRecord,
+  ChangeOp,
+  ChangeRecord,
   Decision,
   DecisionTraceEntry,
   Fact,
@@ -14,8 +16,15 @@ import type {
 import { evaluate, writableScopes } from './policy.js'
 import { isSharedScope, parseScope } from './scope.js'
 import { detectInjection, redact } from './redact.js'
-import { MemoryStore } from './store.js'
-import { buildRecallFilter, recall, type RecallRequest, type RecallResult } from './recall.js'
+import { MemoryStore, type Store } from './store.js'
+import { mergeRecord, type MergeResult } from './merge.js'
+import {
+  buildRecallFilter,
+  recall,
+  type RecallRequest,
+  type RecallResult,
+  type RecallWeights,
+} from './recall.js'
 import { LOCAL_HASH_EMBEDDER, type EmbeddingProvider } from './embedding.js'
 import type { ConflictRef } from './types.js'
 
@@ -85,7 +94,7 @@ export interface AuditFilter {
 
 export interface BackendOptions {
   policy: Policy
-  store: MemoryStore
+  store: Store
   /** 脱敏策略：mask 打码写入，reject 命中即拒写 */
   redactMode?: 'mask' | 'reject'
   /** 共享作用域写入是否走提议制 */
@@ -94,6 +103,10 @@ export interface BackendOptions {
   embedding?: EmbeddingProvider | null
   /** 异步嵌入模型（服务端预先算好向量）对应的模型 id */
   vectorModel?: string
+  /** 本副本的设备标识；多端同步时用于版本序的 tie-break */
+  deviceId?: string
+  /** 召回权重；不给时按有无向量取默认值 */
+  weights?: RecallWeights | null
   now?: () => number
 }
 
@@ -103,9 +116,11 @@ export interface BackendOptions {
  */
 export class MemoryBackend {
   readonly policy: Policy
-  readonly store: MemoryStore
+  readonly store: Store
   readonly embedding: EmbeddingProvider | null
   readonly vectorModel: string | undefined
+  readonly deviceId: string
+  readonly weights: RecallWeights | null
   private readonly redactMode: 'mask' | 'reject'
   private readonly proposalMode: boolean
   private readonly now: () => number
@@ -117,6 +132,8 @@ export class MemoryBackend {
     this.vectorModel = options.vectorModel ?? this.embedding?.id
     this.redactMode = options.redactMode ?? 'mask'
     this.proposalMode = options.proposalMode ?? true
+    this.deviceId = options.deviceId ?? 'local'
+    this.weights = options.weights ?? null
     this.now = options.now ?? (() => Date.now())
   }
 
@@ -145,7 +162,28 @@ export class MemoryBackend {
     this.store.insertAudit(entry)
   }
 
-  /** 写入链：脱敏 -> 注入拦截 -> 归并 -> 冲突顶替 -> 落库 -> 审计 */
+  /** 下一个逻辑时钟：本副本的版本号必须严格大于已见过的最大版本 */
+  private nextClock(tenantId: string): number {
+    return this.store.maxClock(tenantId) + 1
+  }
+
+  /** 记一条变更到同步底账；本地写入进待推送队列 */
+  private recordChange(principal: Principal, op: ChangeOp, fact: Fact): void {
+    this.store.appendChange({
+      tenantId: principal.tenant,
+      principal: principal.id,
+      deviceId: this.deviceId,
+      clock: fact.clock ?? 0,
+      op,
+      factId: fact.id,
+      fact: op === 'upsert' ? fact : null,
+      at: fact.updatedAt,
+    })
+  }
+
+  /**
+   * 写入链：脱敏 -> 注入拦截 -> 归并 -> 冲突顶替 -> 落库 -> 审计。
+   */
   writeFact(principal: Principal, input: WriteFactInput): WriteResult {
     const scope = parseScope(input.scope)
     if (!scope) throw new BackendError('invalid', 'scope 必须是 scope_type:scope_id 形式')
@@ -191,6 +229,7 @@ export class MemoryBackend {
       (this.embedding
         ? { model: this.embedding.id, vector: this.embedding.embed(cleaned.text) }
         : undefined)
+    const clock = this.nextClock(principal.tenant)
 
     const result = this.store.transaction((): WriteResult => {
       if (input.subject && input.predicate) {
@@ -206,8 +245,11 @@ export class MemoryBackend {
             return { fact: current, op: 'noop' as const }
           }
           const id = randomUUID()
-          // 先给旧记录封口，再插新的：绕不开部分唯一索引，也留得住历史
-          this.store.supersede(current.id, now, id)
+          // 提议制：pending 不顶替当前值，两条并存，等批准时再做顶替。
+          // 否则一条还没批准的提议就能把 owner 的当前值挤掉。
+          if (status !== 'pending') {
+            this.store.supersede(current.id, now, id)
+          }
           const fact = this.store.insertFact({
             id,
             tenantId: principal.tenant,
@@ -228,11 +270,13 @@ export class MemoryBackend {
             validFrom,
             ...(validTo ? { validTo } : {}),
             ...(embedding ? { embedding } : {}),
+            deviceId: this.deviceId,
+            clock,
           })
           return {
             fact,
             op: status === 'pending' ? ('pending' as const) : ('supersede' as const),
-            supersededId: current.id,
+            supersededId: status === 'pending' ? null : current.id,
           }
         }
       }
@@ -255,6 +299,8 @@ export class MemoryBackend {
         validFrom,
         ...(validTo ? { validTo } : {}),
         ...(embedding ? { embedding } : {}),
+        deviceId: this.deviceId,
+        clock,
       })
       return { fact, op: status === 'pending' ? ('pending' as const) : ('add' as const) }
     })
@@ -262,6 +308,10 @@ export class MemoryBackend {
     if (input.subject && input.predicate) {
       const conflicts = this.collectVisibleConflicts(principal, result.fact)
       if (conflicts.length) result.conflicts = conflicts
+    }
+
+    if (result.op !== 'noop') {
+      this.recordChange(principal, 'upsert', result.fact)
     }
 
     this.audit({
@@ -312,7 +362,8 @@ export class MemoryBackend {
     patch: FactPatch,
     embedding?: { model: string; vector: number[] },
   ): Fact {
-    const fact = this.store.getFact(id)
+    // 租户隔离：按 ID 取条目时带上租户，别的租户的条目根本取不到
+    const fact = this.store.getFact(id, principal.tenant)
     if (!fact || fact.deletedAt) throw new BackendError('not_found', '记忆不存在')
 
     const action = patch.approve || patch.reject ? 'publish' : 'write'
@@ -331,27 +382,50 @@ export class MemoryBackend {
       (patch.content !== undefined && this.embedding
         ? { model: this.embedding.id, vector: this.embedding.embed(patch.content) }
         : undefined)
-    const updated = this.store.updateFact(
-      id,
-      {
-        ...(patch.content !== undefined ? { content: patch.content } : {}),
-        ...(patch.object !== undefined ? { object: patch.object } : {}),
-        ...(patch.confidence !== undefined ? { confidence: patch.confidence } : {}),
-        ...(patch.importance !== undefined ? { importance: patch.importance } : {}),
-        ...(patch.classification !== undefined ? { classification: patch.classification } : {}),
-        ...(patch.approve ? { status: 'active' as const } : {}),
-        ...(patch.reject ? { status: 'rejected' as const } : {}),
-        ...(patch.invalidate ? { validTo: now } : {}),
-      },
-      nextEmbedding,
-    )
+    const clock = this.nextClock(principal.tenant)
+
+    const updated = this.store.transaction(() => {
+      // 批准提议：这条要成为该 key 的当前值，先把同 key 的现有当前值封口。
+      // 不封口会撞 one_current_fact 唯一索引，抛裸 SQLite 错误变成 500。
+      if (patch.approve && fact.subject && fact.predicate) {
+        const current = this.store.findCurrentFact(
+          principal.tenant,
+          fact.scopeType,
+          fact.scopeId,
+          fact.subject,
+          fact.predicate,
+        )
+        if (current && current.id !== id) {
+          this.store.supersede(current.id, now, id)
+        }
+      }
+      return this.store.updateFact(
+        id,
+        {
+          ...(patch.content !== undefined ? { content: patch.content } : {}),
+          ...(patch.object !== undefined ? { object: patch.object } : {}),
+          ...(patch.confidence !== undefined ? { confidence: patch.confidence } : {}),
+          ...(patch.importance !== undefined ? { importance: patch.importance } : {}),
+          ...(patch.classification !== undefined ? { classification: patch.classification } : {}),
+          ...(patch.approve ? { status: 'active' as const } : {}),
+          ...(patch.reject ? { status: 'rejected' as const } : {}),
+          ...(patch.invalidate ? { validTo: now } : {}),
+          clock,
+          deviceId: this.deviceId,
+        },
+        nextEmbedding,
+        principal.tenant,
+      )
+    })
+    if (!updated) throw new BackendError('not_found', '记忆不存在')
+    this.recordChange(principal, 'upsert', updated)
     this.audit({ principal, action, scope: fact.scope, decision, resultCount: 1 })
-    return updated!
+    return updated
   }
 
   /** 软删：owner 或 admin，写审计，不进任何召回 */
   softDelete(principal: Principal, id: string): Fact {
-    const fact = this.store.getFact(id)
+    const fact = this.store.getFact(id, principal.tenant)
     if (!fact || fact.deletedAt) throw new BackendError('not_found', '记忆不存在')
     const decision = evaluate(this.policy, principal, 'forget', {
       scope: fact.scope,
@@ -363,7 +437,8 @@ export class MemoryBackend {
       this.audit({ principal, action: 'forget', scope: fact.scope, decision })
       throw new BackendError('forbidden', '只有条目 owner 或 admin 可以删除', { decision })
     }
-    const deleted = this.store.softDelete(id, this.now())!
+    const deleted = this.store.softDelete(id, this.now(), principal.tenant)!
+    this.recordChange(principal, 'delete', deleted)
     this.audit({ principal, action: 'forget', scope: fact.scope, decision, resultCount: 1 })
     return deleted
   }
@@ -373,6 +448,7 @@ export class MemoryBackend {
     const result = recall(this.store, this.policy, principal, request, {
       embedding: this.embedding,
       vectorModel: this.vectorModel,
+      weights: this.weights,
     })
     const denied = result.trace.find((t) => t.effect === 'deny')
     this.audit({
@@ -391,7 +467,7 @@ export class MemoryBackend {
     return result
   }
 
-  /** 历史视图：回答"当时是什么"，不返回被删除的条目 */
+  /** 历史视图：回答「当时是什么」，不返回被删除的条目 */
   history(
     principal: Principal,
     subject: string,
@@ -399,7 +475,8 @@ export class MemoryBackend {
     asOf: number,
   ): { entries: Fact[]; trace: DecisionTraceEntry[] } {
     const trace: DecisionTraceEntry[] = []
-    const { filter } = buildRecallFilter(this.policy, principal, { query: subject, asOf })
+    // 用 history 动作推导可查作用域：只对 recall 开放、对 history 不开放的作用域也要能查
+    const { filter } = buildRecallFilter(this.policy, principal, { query: subject, asOf }, 'history')
     const allowed: Fact[] = []
     for (const scope of filter.scopes) {
       const rows = this.store.history(
@@ -450,7 +527,7 @@ export class MemoryBackend {
 
   /** 溯源：回溯到原文与源事件 */
   provenance(principal: Principal, id: string): Provenance {
-    const found = this.store.provenance(id)
+    const found = this.store.provenance(id, principal.tenant)
     if (!found) throw new BackendError('not_found', '记忆不存在')
     const decision = evaluate(this.policy, principal, 'recall', {
       scope: found.fact.scope,
@@ -468,6 +545,99 @@ export class MemoryBackend {
       resultCount: 1,
     })
     return found
+  }
+
+  /**
+   * 同步权限：只判定不写审计。
+   * 每次同步都写一条 policy_check 审计会把真正的读写记录淹掉。
+   */
+  syncAllowed(principal: Principal): boolean {
+    return evaluate(this.policy, principal, 'sync', {}).effect === 'allow'
+  }
+
+  /**
+   * 收下一批变更（在线推送走这里）。
+   *
+   * 每条变更按它自己声明的写入者重新判定：
+   *   - 跨租户的一律拒；
+   *   - 推送方不能冒名代别人写入（record.principal 必须就是推送方）；
+   *   - 写入者对该作用域没有写权限的拒。
+   * 合并成功后记入服务端变更底账，别的设备才能拉到。
+   */
+  applyIncoming(pusher: Principal, records: ChangeRecord[]): MergeResult[] {
+    const out: MergeResult[] = []
+    for (const record of records) {
+      if (record.tenantId !== pusher.tenant) {
+        out.push({ outcome: 'skipped', factId: record.factId, reason: '跨租户变更被拒' })
+        continue
+      }
+      if (record.principal !== pusher.id) {
+        out.push({ outcome: 'skipped', factId: record.factId, reason: '推送方不能代他人写入' })
+        continue
+      }
+      const scope = record.fact ? parseScope(record.fact.scope) : null
+      if (!scope) {
+        out.push({ outcome: 'skipped', factId: record.factId, reason: '变更缺少作用域' })
+        continue
+      }
+      const decision = evaluate(this.policy, pusher, 'write', {
+        scope: scope.key,
+        classification: record.fact!.classification,
+      })
+      if (decision.effect !== 'allow') {
+        out.push({ outcome: 'skipped', factId: record.factId, reason: '没有写权限: ' + decision.reason })
+        continue
+      }
+      const result = mergeRecord(this.store, record, { localDeviceId: this.deviceId })
+      if (
+        result.outcome === 'applied' ||
+        result.outcome === 'conflict_resolved' ||
+        result.outcome === 'deleted'
+      ) {
+        const fact = this.store.getFact(record.factId, record.tenantId)
+        if (fact) {
+          this.store.appendChange(
+            {
+              tenantId: record.tenantId,
+              principal: record.principal,
+              deviceId: record.deviceId,
+              clock: record.clock,
+              op: result.outcome === 'deleted' ? 'delete' : 'upsert',
+              factId: record.factId,
+              fact: result.outcome === 'deleted' ? null : fact,
+              at: fact.updatedAt,
+            },
+            true,
+          )
+        }
+      }
+      out.push(result)
+    }
+    return out
+  }
+
+  /**
+   * 拉取变更：只返回本主体有权召回的那部分。
+   * 同步不能变成越权读取通道——别的作用域、别的密级的变更直接不返回。
+   */
+  pullChanges(
+    principal: Principal,
+    since: number,
+    limit: number,
+  ): { records: ChangeRecord[]; cursor: number } {
+    const scanned = this.store.changesSince(principal.tenant, since, Math.max(1, limit) * 4)
+    const out: ChangeRecord[] = []
+    for (const record of scanned) {
+      const scope = record.fact ? parseScope(record.fact.scope) : null
+      if (!scope) continue
+      const decision = evaluate(this.policy, principal, 'recall', {
+        scope: scope.key,
+        classification: record.fact!.classification,
+      })
+      if (decision.effect === 'allow') out.push(record)
+    }
+    const cursor = scanned.length ? (scanned[scanned.length - 1]!.seq ?? since) : since
+    return { records: out, cursor }
   }
 
   /** 试算：只返回 allow/deny 与命中规则，不返回任何内容 */

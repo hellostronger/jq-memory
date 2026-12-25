@@ -1,6 +1,11 @@
 #!/usr/bin/env node
 import { createServer } from 'node:http'
-import { MemoryBackend, MemoryStore, LOCAL_HASH_EMBEDDER } from '@jq-memory/core'
+import {
+  MemoryBackend,
+  MemoryStore,
+  LOCAL_HASH_EMBEDDER,
+  parseRecallWeights,
+} from '@jq-memory/core'
 import { createApp } from './app.js'
 import { loadConfig } from './config.js'
 import { createAsyncEmbedder, type EmbeddingSettings } from './embedding.js'
@@ -25,9 +30,23 @@ const embedding: EmbeddingSettings = {
   ...(arg('embedding-model') ? { model: arg('embedding-model')! } : {}),
   ...(arg('embedding-base-url') ? { baseUrl: arg('embedding-base-url')! } : {}),
   ...(arg('embedding-api-key') ? { apiKey: arg('embedding-api-key')! } : {}),
+  ...(arg('embedding-timeout-ms') ? { timeoutMs: Number(arg('embedding-timeout-ms')) } : {}),
 }
 
-const config = loadConfig({ policyPath, authPath, dbPath, port, redactMode, proposalMode, embedding })
+// 召回权重：--weights "0.5,0.25,0.15,0.1" 或环境变量 JQ_MEMORY_WEIGHTS
+// 顺序固定为 vector,lexical,decay,importance；不给就用默认值。
+const weights = parseRecallWeights(arg('weights'))
+
+const config = loadConfig({
+  policyPath,
+  authPath,
+  dbPath,
+  port,
+  redactMode,
+  proposalMode,
+  embedding,
+  weights,
+})
 const store = new MemoryStore(config.dbPath)
 const embedder = createAsyncEmbedder(config.embedding)
 // 本地同步嵌入器让核心层可以做查询嵌入与历史条目惰性补算；远程模型只在服务端异步算好传入
@@ -39,6 +58,7 @@ const backend = new MemoryBackend({
   proposalMode: config.proposalMode,
   embedding: syncEmbedding,
   ...(embedder ? { vectorModel: embedder.id } : {}),
+  ...(config.weights ? { weights: config.weights } : {}),
 })
 const app = createApp({ backend, policy: config.policy, auth: config.auth, embedder })
 

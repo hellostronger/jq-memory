@@ -4,7 +4,20 @@ dist/
 .DS_Store
 *.db
 *.db-journal
+*.db-wal
+*.db-shm
 logs/
 .env
 benchmarks/datasets/
 benchmarks/converted/
+benchmarks/models/
+benchmarks/.env.local
+
+# 其它工具在本目录留下的状态，不属于本项目
+.workbuddy-ai/
+
+# 预计算的向量与候选缓存很大（160MB+），不入库；
+# 同目录下的 e2e-*.json（逐题结果）与 *.log（运行日志）是验证结果，要入库。
+benchmarks/embedded/locomo.json
+benchmarks/embedded/lme.json
+benchmarks/embedded/*-candidates.json

@@ -12,6 +12,9 @@
     },
     {
       "path": "./packages/dsh-plugin"
+    },
+    {
+      "path": "./packages/sync"
     }
   ]
 }

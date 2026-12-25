@@ -4,8 +4,11 @@ import {
   MemoryBackend,
   extractBearerToken,
   renderMemoryBlock,
+  MEMORY_BLOCK_HEADER,
+  type MemoryBlockStyle,
   resolvePrincipal,
   type AuthConfig,
+  type ChangeRecord,
   type FactPatch,
   type Policy,
   type Principal,
@@ -54,6 +57,8 @@ interface Route {
   pattern: RegExp
   keys: string[]
   handler: (ctx: Ctx) => unknown | Promise<unknown>
+  /** 公开端点：不需要 Authorization（探活、健康检查） */
+  public?: boolean
 }
 
 const MAX_BODY = 1024 * 512
@@ -105,9 +110,20 @@ export function createApp(options: AppOptions) {
 
   const routes: Route[] = []
 
-  const route = (method: string, path: string, handler: Route['handler']) => {
+  const route = (
+    method: string,
+    path: string,
+    handler: Route['handler'],
+    options: { public?: boolean } = {},
+  ) => {
     const { regex, keys } = toPathTemplate(path)
-    routes.push({ method, pattern: regex, keys, handler })
+    routes.push({
+      method,
+      pattern: regex,
+      keys,
+      handler,
+      ...(options.public ? { public: true } : {}),
+    })
   }
 
   /** 嵌入失败时降级为纯词面检索，不阻塞读写 */
@@ -218,6 +234,9 @@ export function createApp(options: AppOptions) {
   })
 
   // ---- 召回 ----
+  // 记忆块样式：只影响给模型看的文本，不影响检索、权限过滤与审计
+  const blockStyle = (v: unknown): MemoryBlockStyle =>
+    v === 'lean' || v === 'marked' ? v : 'full'
   route('POST', '/v1/recall', async (ctx) => {
     const body = ctx.body
     const query = String(body.query ?? '')
@@ -240,7 +259,7 @@ export function createApp(options: AppOptions) {
       budget_tokens: result.budgetTokens,
       truncated: result.truncated,
       candidates: result.candidates,
-      block: renderMemoryBlock(result.entries),
+      block: renderMemoryBlock(result.entries, MEMORY_BLOCK_HEADER, blockStyle(ctx.body?.block_style)),
     }
   })
 
@@ -320,14 +339,49 @@ export function createApp(options: AppOptions) {
     return { records }
   })
 
+  // ---- 同步：推送变更（在线同步的写方向） ----
+  route('POST', '/v1/sync/push', (ctx) => {
+    if (!backend.syncAllowed(ctx.principal)) {
+      throw new BackendError('forbidden', '没有同步权限')
+    }
+    const records = Array.isArray(ctx.body.records)
+      ? (ctx.body.records as ChangeRecord[])
+      : []
+    if (!records.length) throw new BackendError('invalid', '缺少 records')
+    const results = backend.applyIncoming(ctx.principal, records)
+    return {
+      accepted: results.filter((r) => r.outcome !== 'skipped').length,
+      rejected: results.filter((r) => r.outcome === 'skipped').length,
+      cursor: backend.store.lastChangeSeq(ctx.principal.tenant),
+      results,
+    }
+  })
+
+  // ---- 同步：拉取变更（在线同步的读方向） ----
+  route('GET', '/v1/sync/pull', (ctx) => {
+    if (!backend.syncAllowed(ctx.principal)) {
+      throw new BackendError('forbidden', '没有同步权限')
+    }
+    const since = num(ctx.query.get('since')) ?? 0
+    const limit = num(ctx.query.get('limit')) ?? 200
+    const { records, cursor } = backend.pullChanges(ctx.principal, since, limit)
+    return { records, cursor }
+  })
+
   // ---- 主体自述 ----
   route('GET', '/v1/whoami', (ctx) => backend.whoami(ctx.principal))
 
-  route('GET', '/v1/health', () => ({
-    status: 'ok',
-    policy_rules: policy.rules.length,
-    embedding: embedder?.id ?? null,
-  }))
+  // 健康检查是公开端点：探针与负载均衡不该为了探活还要配 token
+  route(
+    'GET',
+    '/v1/health',
+    () => ({
+      status: 'ok',
+      policy_rules: policy.rules.length,
+      embedding: embedder?.id ?? null,
+    }),
+    { public: true },
+  )
 
   const handler = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const url = new URL(req.url ?? '/', 'http://localhost')
@@ -373,18 +427,32 @@ export function createApp(options: AppOptions) {
         }
       }
 
+      const m = matched.pattern.exec(path)!
+      const params: Record<string, string> = {}
+      matched.keys.forEach((key, i) => {
+        params[key] = decodeURIComponent(m[i + 1] ?? '')
+      })
+
+      // 公开端点不要求 Authorization
+      if (matched.public) {
+        const payload = await matched.handler({
+          method,
+          path,
+          query: url.searchParams,
+          body,
+          principal: { id: 'public', kind: 'service', roles: [], tenant: '' },
+          params,
+        })
+        send(200, payload)
+        return
+      }
+
       const token = extractBearerToken(req.headers as Record<string, string | string[] | undefined>)
       const principal = resolvePrincipal(token, policy, auth)
       if (!principal) {
         send(401, { error: 'unauthenticated', message: '缺少或无效的 Authorization: Bearer' })
         return
       }
-
-      const m = matched.pattern.exec(path)!
-      const params: Record<string, string> = {}
-      matched.keys.forEach((key, i) => {
-        params[key] = decodeURIComponent(m[i + 1] ?? '')
-      })
 
       const ctx: Ctx = { method, path, query: url.searchParams, body, principal, params }
       const payload = await matched.handler(ctx)

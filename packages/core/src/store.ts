@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 import type {
   AuditRecord,
+  ChangeRecord,
   Classification,
   Fact,
   FactStatus,
@@ -49,7 +50,9 @@ const SCHEMA = [
   valid_to        INTEGER,
   superseded_by   TEXT,
   status          TEXT NOT NULL DEFAULT 'active',
-  deleted_at      INTEGER
+  deleted_at      INTEGER,
+  device_id       TEXT NOT NULL DEFAULT '',
+  clock           INTEGER NOT NULL DEFAULT 0
 )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS one_current_fact
   ON memory (tenant_id, scope_type, scope_id, subject, predicate)
@@ -92,6 +95,25 @@ END`,
   trace        TEXT
 )`,
   `CREATE INDEX IF NOT EXISTS audit_at_idx ON audit_log (at DESC)`,
+  // 变更日志：多端同步与离线文件传输的共同底账
+  `CREATE TABLE IF NOT EXISTS change_log (
+  seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id  TEXT NOT NULL,
+  principal  TEXT NOT NULL,
+  device_id  TEXT NOT NULL DEFAULT '',
+  clock      INTEGER NOT NULL DEFAULT 0,
+  op         TEXT NOT NULL,
+  fact_id    TEXT NOT NULL,
+  payload    TEXT,
+  at         INTEGER NOT NULL,
+  synced     INTEGER NOT NULL DEFAULT 0
+)`,
+  `CREATE INDEX IF NOT EXISTS change_log_tenant_seq ON change_log (tenant_id, seq)`,
+  // 同步状态：游标等跨进程需要活下来的东西
+  `CREATE TABLE IF NOT EXISTS sync_state (
+  key   TEXT PRIMARY KEY,
+  value TEXT
+)`,
 ].join(';\n')
 
 export interface StoredRow {
@@ -117,6 +139,8 @@ export interface StoredRow {
   superseded_by: string | null
   status: FactStatus
   deleted_at: number | null
+  device_id: string
+  clock: number
   rank?: number
   /** 向量相似度（0..1），仅向量召回分支填充 */
   vec_sim?: number
@@ -150,6 +174,8 @@ export function rowToFact(row: StoredRow): Fact {
     supersededBy: row.superseded_by ?? null,
     status: row.status,
     deletedAt: row.deleted_at ?? null,
+    deviceId: row.device_id ?? '',
+    clock: row.clock ?? 0,
   }
 }
 
@@ -244,12 +270,31 @@ export function buildFilterWhere(filter: RecallFilter): WhereClause {
 
 export class MemoryStore {
   readonly db: DatabaseSync
+  /** 解码后的向量缓存：key = model + ':' + factId。召回要反复解同一批 BLOB，缓存后省掉重复解码 */
+  private readonly vecCache = new Map<string, number[]>()
 
   constructor(path: string) {
     this.db = new DatabaseSync(path)
     this.db.exec('PRAGMA journal_mode = WAL')
     this.db.exec('PRAGMA busy_timeout = 5000')
     this.db.exec(SCHEMA)
+    this.migrate()
+  }
+
+  /** 老库补列：SQLite 没有 ADD COLUMN IF NOT EXISTS，先查列名再补 */
+  private migrate(): void {
+    const cols = this.db.prepare('PRAGMA table_info(memory)').all() as Array<{ name: string }>
+    const names = new Set(cols.map((c) => c.name))
+    if (!names.has('device_id')) {
+      this.db.exec("ALTER TABLE memory ADD COLUMN device_id TEXT NOT NULL DEFAULT ''")
+    }
+    if (!names.has('clock')) {
+      this.db.exec('ALTER TABLE memory ADD COLUMN clock INTEGER NOT NULL DEFAULT 0')
+    }
+    const logCols = this.db.prepare('PRAGMA table_info(change_log)').all() as Array<{ name: string }>
+    if (!logCols.some((c) => c.name === 'synced')) {
+      this.db.exec('ALTER TABLE change_log ADD COLUMN synced INTEGER NOT NULL DEFAULT 0')
+    }
   }
 
   close(): void {
@@ -272,8 +317,18 @@ export class MemoryStore {
     }
   }
 
-  getFact(id: string): Fact | null {
-    const row = this.stmt('SELECT * FROM memory WHERE id = ?').get(id) as StoredRow | undefined
+  /**
+   * 按 ID 取条目。带 tenantId 时在 SQL 里做租户隔离：
+   * 跨租户的主体拿着别人的条目 ID 也取不到内容。
+   */
+  getFact(id: string, tenantId?: string): Fact | null {
+    const row =
+      tenantId === undefined
+        ? (this.stmt('SELECT * FROM memory WHERE id = ?').get(id) as StoredRow | undefined)
+        : (this.stmt('SELECT * FROM memory WHERE id = ? AND tenant_id = ?').get(
+            id,
+            tenantId,
+          ) as StoredRow | undefined)
     return row ? rowToFact(row) : null
   }
 
@@ -313,14 +368,16 @@ export class MemoryStore {
     supersededBy?: string | null
     id?: string
     embedding?: { model: string; vector: number[] }
+    deviceId?: string
+    clock?: number
   }): Fact {
     const id = input.id ?? randomUUID()
     const now = Date.now()
     this.stmt(
       'INSERT INTO memory (id, tenant_id, scope_type, scope_id, kind, subject, predicate, object,' +
         ' content, confidence, importance, owner, classification, source_session, source_event,' +
-        ' created_at, updated_at, valid_from, valid_to, superseded_by, status, deleted_at)' +
-        ' VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        ' created_at, updated_at, valid_from, valid_to, superseded_by, status, deleted_at, device_id, clock)' +
+        ' VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
     ).run(
       id,
       input.tenantId,
@@ -344,6 +401,8 @@ export class MemoryStore {
       input.supersededBy ?? null,
       input.status,
       null,
+      input.deviceId ?? '',
+      input.clock ?? 0,
     )
     if (input.embedding) {
       this.upsertVector(id, input.embedding.model, input.embedding.vector)
@@ -353,6 +412,7 @@ export class MemoryStore {
 
   /** 写入/覆盖一条条目的向量 */
   upsertVector(factId: string, model: string, vector: number[]): void {
+    this.vecCache.delete(model + ':' + factId)
     this.stmt(
       'INSERT INTO memory_vectors (fact_id, model, dim, vector, updated_at) VALUES (?,?,?,?,?)' +
         ' ON CONFLICT(fact_id) DO UPDATE SET model = excluded.model, dim = excluded.dim,' +
@@ -361,6 +421,9 @@ export class MemoryStore {
   }
 
   deleteVector(factId: string): void {
+    for (const key of this.vecCache.keys()) {
+      if (key.endsWith(':' + factId)) this.vecCache.delete(key)
+    }
     this.stmt('DELETE FROM memory_vectors WHERE fact_id = ?').run(factId)
   }
 
@@ -384,14 +447,19 @@ export class MemoryStore {
       classification?: Classification
       status?: FactStatus
       validTo?: number | null
+      /** 新版本号；改动后版本序必须比旧的大 */
+      clock?: number
+      deviceId?: string
     },
     embedding?: { model: string; vector: number[] },
+    tenantId?: string,
   ): Fact | null {
-    const current = this.getFact(id)
+    const current = this.getFact(id, tenantId)
     if (!current) return null
     this.stmt(
       'UPDATE memory SET content = ?, object = ?, confidence = ?, importance = ?,' +
-        ' classification = ?, status = ?, valid_to = ?, updated_at = ? WHERE id = ?',
+        ' classification = ?, status = ?, valid_to = ?, device_id = ?, clock = ?, updated_at = ?' +
+        ' WHERE id = ?',
     ).run(
       patch.content ?? current.content,
       patch.object === undefined ? (current.object ?? null) : patch.object,
@@ -400,6 +468,8 @@ export class MemoryStore {
       patch.classification ?? current.classification,
       patch.status ?? current.status,
       patch.validTo === undefined ? (current.validTo ?? null) : patch.validTo,
+      patch.deviceId ?? current.deviceId ?? '',
+      patch.clock ?? current.clock ?? 0,
       Date.now(),
       id,
     )
@@ -412,8 +482,8 @@ export class MemoryStore {
     return this.getFact(id)
   }
 
-  softDelete(id: string, at: number = Date.now()): Fact | null {
-    const current = this.getFact(id)
+  softDelete(id: string, at: number = Date.now(), tenantId?: string): Fact | null {
+    const current = this.getFact(id, tenantId)
     if (!current) return null
     this.stmt("UPDATE memory SET deleted_at = ?, status = 'deleted', updated_at = ? WHERE id = ?").run(
       at,
@@ -478,7 +548,14 @@ export class MemoryStore {
       for (const row of rows) {
         let vector: number[] | null = null
         if (row.vec_vector) {
-          vector = decodeVector(row.vec_vector)
+          const cacheKey = model + ':' + row.id
+          let cached = this.vecCache.get(cacheKey)
+          if (!cached) {
+            cached = decodeVector(row.vec_vector)
+            if (this.vecCache.size > 50000) this.vecCache.clear()
+            this.vecCache.set(cacheKey, cached)
+          }
+          vector = cached
         } else if (options.embed) {
           const computed = options.embed(row.content)
           if (computed && computed.length) {
@@ -621,15 +698,20 @@ export class MemoryStore {
   }
 
   /** 溯源：一条记忆顶替了谁、被谁顶替 */
-  provenance(id: string): { fact: Fact; superseded: Fact[]; supersedes: Fact[] } | null {
-    const fact = this.getFact(id)
+  provenance(
+    id: string,
+    tenantId?: string,
+  ): { fact: Fact; superseded: Fact[]; supersedes: Fact[] } | null {
+    const fact = this.getFact(id, tenantId)
     if (!fact) return null
     const supersededRows = this.stmt(
-      'SELECT * FROM memory WHERE superseded_by = ? ORDER BY updated_at DESC',
-    ).all(id) as unknown as StoredRow[]
-    const supersedesRows = this.stmt('SELECT * FROM memory WHERE id = ?').all(
-      fact.supersededBy ?? '',
-    ) as unknown as StoredRow[]
+      'SELECT * FROM memory WHERE superseded_by = ?' +
+        (tenantId === undefined ? '' : ' AND tenant_id = ?') +
+        ' ORDER BY updated_at DESC',
+    ).all(...(tenantId === undefined ? [id] : [id, tenantId])) as unknown as StoredRow[]
+    const supersedesRows = this.stmt(
+      'SELECT * FROM memory WHERE id = ?' + (tenantId === undefined ? '' : ' AND tenant_id = ?'),
+    ).all(...(tenantId === undefined ? [fact.supersededBy ?? ''] : [fact.supersededBy ?? '', tenantId])) as unknown as StoredRow[]
     return {
       fact,
       superseded: supersededRows.map(rowToFact),
@@ -708,4 +790,178 @@ export class MemoryStore {
       trace: r.trace,
     }))
   }
+
+  /**
+   * 记一条变更。多端同步与离线文件传输的共同底账：
+   * 本地写、改、删都留一条，推送与导出都从这里取。
+   */
+  appendChange(record: Omit<ChangeRecord, 'seq'>, synced = false): number {
+    const result = this.stmt(
+      'INSERT INTO change_log (tenant_id, principal, device_id, clock, op, fact_id, payload, at, synced)' +
+        ' VALUES (?,?,?,?,?,?,?,?,?)',
+    ).run(
+      record.tenantId,
+      record.principal,
+      record.deviceId,
+      record.clock,
+      record.op,
+      record.factId,
+      record.fact ? JSON.stringify(record.fact) : null,
+      record.at,
+      synced ? 1 : 0,
+    ) as unknown as { lastInsertRowid?: number | bigint }
+    const last = result?.lastInsertRowid
+    return typeof last === 'bigint' ? Number(last) : (last ?? 0)
+  }
+
+  /** 取 seq 之后的变更（增量拉取用） */
+  changesSince(tenantId: string, since: number, limit = 500): ChangeRecord[] {
+    const rows = this.stmt(
+      'SELECT seq, tenant_id, principal, device_id, clock, op, fact_id, payload, at' +
+        ' FROM change_log WHERE tenant_id = ? AND seq > ? ORDER BY seq ASC LIMIT ?',
+    ).all(tenantId, since, limit) as unknown as Array<{
+      seq: number
+      tenant_id: string
+      principal: string
+      device_id: string
+      clock: number
+      op: string
+      fact_id: string
+      payload: string | null
+      at: number
+    }>
+    return rows.map((r) => ({
+      seq: r.seq,
+      tenantId: r.tenant_id,
+      principal: r.principal,
+      deviceId: r.device_id,
+      clock: r.clock,
+      op: r.op === 'delete' ? 'delete' : 'upsert',
+      factId: r.fact_id,
+      fact: r.payload ? (JSON.parse(r.payload) as Fact) : null,
+      at: r.at,
+    }))
+  }
+
+  /** 本副本全部变更（导出离线文件用） */
+  allChanges(tenantId: string): ChangeRecord[] {
+    const out: ChangeRecord[] = []
+    let since = 0
+    for (;;) {
+      const batch = this.changesSince(tenantId, since, 500)
+      if (!batch.length) break
+      out.push(...batch)
+      since = batch[batch.length - 1]!.seq ?? since
+      if (batch.length < 500) break
+    }
+    return out
+  }
+
+  /** 待推送队列：synced=0 的变更。本地写入与文件导入进这里，从服务端拉来的不进 */
+  unsyncedChanges(tenantId: string, limit = 500, principal?: string): ChangeRecord[] {
+    const where = principal
+      ? 'tenant_id = ? AND synced = 0 AND principal = ?'
+      : 'tenant_id = ? AND synced = 0'
+    const params = principal ? [tenantId, principal, limit] : [tenantId, limit]
+    const rows = this.stmt(
+      'SELECT seq, tenant_id, principal, device_id, clock, op, fact_id, payload, at' +
+        ' FROM change_log WHERE ' + where + ' ORDER BY seq ASC LIMIT ?',
+    ).all(...params) as unknown as Array<{
+      seq: number
+      tenant_id: string
+      principal: string
+      device_id: string
+      clock: number
+      op: string
+      fact_id: string
+      payload: string | null
+      at: number
+    }>
+    return rows.map((r) => ({
+      seq: r.seq,
+      tenantId: r.tenant_id,
+      principal: r.principal,
+      deviceId: r.device_id,
+      clock: r.clock,
+      op: r.op === 'delete' ? 'delete' : 'upsert',
+      factId: r.fact_id,
+      fact: r.payload ? (JSON.parse(r.payload) as Fact) : null,
+      at: r.at,
+    }))
+  }
+
+  /** 把已推送的变更标记为 synced（只标明确成功的那几条） */
+  markSynced(tenantId: string, seqs: number[]): void {
+    if (!seqs.length) return
+    const marks = seqs.map(() => '?').join(', ')
+    this.stmt(
+      'UPDATE change_log SET synced = 1 WHERE tenant_id = ? AND seq IN (' + marks + ')',
+    ).run(tenantId, ...seqs)
+  }
+
+  /** 同步状态：游标、设备标识等跨进程存活的东西 */
+  getSyncState(key: string): string | null {
+    const row = this.stmt('SELECT value FROM sync_state WHERE key = ?').get(key) as
+      | { value: string | null }
+      | undefined
+    return row?.value ?? null
+  }
+
+  setSyncState(key: string, value: string): void {
+    this.stmt(
+      'INSERT INTO sync_state (key, value) VALUES (?, ?)' +
+        ' ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+    ).run(key, value)
+  }
+
+  /** 本地最大逻辑时钟：新写入的版本号要在它之上 */
+  maxClock(tenantId: string): number {
+    const row = this.stmt(
+      'SELECT COALESCE(MAX(clock), 0) AS clock FROM change_log WHERE tenant_id = ?',
+    ).get(tenantId) as { clock: number } | undefined
+    return row?.clock ?? 0
+  }
+
+  /** 当前租户的变更游标 */
+  lastChangeSeq(tenantId: string): number {
+    const row = this.stmt(
+      'SELECT COALESCE(MAX(seq), 0) AS seq FROM change_log WHERE tenant_id = ?',
+    ).get(tenantId) as { seq: number } | undefined
+    return row?.seq ?? 0
+  }
 }
+
+/**
+ * 存储层契约。
+ * 后端（权限层）只依赖这个接口，不依赖 SQLite 具体实现；
+ * 换 Postgres、换远端存储、换文件存储时只替换实现，策略与审计一行不动。
+ */
+export type Store = Pick<
+  MemoryStore,
+  | 'getFact'
+  | 'findCurrentFact'
+  | 'insertFact'
+  | 'upsertVector'
+  | 'deleteVector'
+  | 'supersede'
+  | 'updateFact'
+  | 'softDelete'
+  | 'search'
+  | 'listActiveBySubjectPredicate'
+  | 'countByClassification'
+  | 'history'
+  | 'listFacts'
+  | 'provenance'
+  | 'insertAudit'
+  | 'queryAudit'
+  | 'transaction'
+  | 'appendChange'
+  | 'changesSince'
+  | 'allChanges'
+  | 'unsyncedChanges'
+  | 'markSynced'
+  | 'getSyncState'
+  | 'setSyncState'
+  | 'maxClock'
+  | 'lastChangeSeq'
+>

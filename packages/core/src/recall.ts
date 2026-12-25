@@ -10,7 +10,7 @@ import type {
 import { computeScopePermissions, evaluate } from './policy.js'
 import { parseScope } from './scope.js'
 import { estimateTokens } from './render.js'
-import type { MemoryStore, StoredRow } from './store.js'
+import type { Store, StoredRow } from './store.js'
 import { rowToFact } from './store.js'
 import type { EmbeddingProvider } from './embedding.js'
 
@@ -25,6 +25,11 @@ export interface RecallRequest {
   minConfidence?: number
   /** 调用方预先算好的查询向量（服务端异步嵌入模型用） */
   queryVector?: number[] | null
+  /**
+   * 调参/诊断用：把全部候选条目也带回来（不受 topK 与预算裁剪）。
+   * 每条都带 scores 拆解，离线可以换任意权重重排，不用重跑检索。
+   */
+  returnAllCandidates?: boolean
 }
 
 export interface RecallEntry {
@@ -52,11 +57,104 @@ export interface RecallEntry {
   conflicts?: ConflictRef[]
 }
 
+/**
+ * 召回权重：决定向量、词面、时间衰减、重要度各占多少分。
+ * 默认值固定（见 DEFAULT_RECALL_WEIGHTS），可由部署方覆盖；用 benchmark 调过再上线。
+ */
+export interface RecallWeights {
+  /** 向量相似度 */
+  vector: number
+  /** 词面命中（FTS5 / BM25 排名归一） */
+  lexical: number
+  /** 时间衰减 */
+  decay: number
+  /** 重要度 */
+  importance: number
+}
+
+/** 默认权重（有向量时）：0.5 / 0.25 / 0.15 / 0.10 */
+export const DEFAULT_RECALL_WEIGHTS: RecallWeights = {
+  vector: 0.5,
+  lexical: 0.25,
+  decay: 0.15,
+  importance: 0.1,
+}
+
+/** 无向量时的默认权重：词面 0.6 / 衰减 0.25 / 重要度 0.15 */
+export const DEFAULT_RECALL_WEIGHTS_NO_VECTOR: RecallWeights = {
+  vector: 0,
+  lexical: 0.6,
+  decay: 0.25,
+  importance: 0.15,
+}
+
+/**
+ * 命名权重预设。权重不是通用的——它依赖嵌入模型：
+ * 哈希嵌入（无语义）下把向量权重拉高会让召回变差，真语义嵌入下才拉高。
+ * 所以预设按「嵌入形态」给，不给一套放之四海皆准的数。
+ */
+export const RECALL_WEIGHT_PRESETS: Record<string, RecallWeights> = {
+  /** 历史默认：本地哈希嵌入下的取值 */
+  default: DEFAULT_RECALL_WEIGHTS,
+  /** 纯词面：关掉向量那一路 */
+  lexical: { vector: 0, lexical: 0.7, decay: 0.2, importance: 0.1 },
+  /**
+   * 真语义嵌入下实测调出来的配重（bge-small-en-v1.5）。
+   * 在 LoCoMo / LongMemEval 上，向量占比从默认的 2:1 提到约 5:1，
+   * hit@1 与 mrr 都有可观提升；decay 与 importance 保留小权重，
+   * 让它们在「条目跨月、importance 由写入侧给出」的真实场景里仍然起作用。
+   * 实测见 docs/recall-weights.md。
+   */
+  semantic: { vector: 0.8, lexical: 0.15, decay: 0.1, importance: 0.05 },
+}
+
+/**
+ * 校验权重：非负、有限、不能全 0。
+ * 非法权重直接抛错，不静默降级——权重算错会让召回整体失真，比启动失败更难查。
+ */
+export function normalizeRecallWeights(input: Partial<RecallWeights> | null | undefined): RecallWeights | null {
+  if (input === null || input === undefined) return null
+  const out: RecallWeights = { ...DEFAULT_RECALL_WEIGHTS, ...input }
+  for (const key of ['vector', 'lexical', 'decay', 'importance'] as const) {
+    const value = out[key]
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+      throw new Error('召回权重非法: ' + key + '=' + String(value))
+    }
+  }
+  if (out.vector + out.lexical + out.decay + out.importance <= 0) {
+    throw new Error('召回权重不能全为 0')
+  }
+  return out
+}
+
+/** 把 "0.5,0.25,0.15,0.1" 这样的配置串解析成权重 */
+export function parseRecallWeights(spec: string | null | undefined): RecallWeights | null {
+  if (!spec) return null
+  const preset = RECALL_WEIGHT_PRESETS[spec.trim().toLowerCase()]
+  if (preset) return { ...preset }
+  const parts = spec.split(/[,;\s]+/).filter(Boolean)
+  if (parts.length !== 4) {
+    throw new Error('召回权重需要 4 个数字（vector,lexical,decay,importance），收到: ' + spec)
+  }
+  const nums = parts.map((p) => Number(p))
+  for (const n of nums) {
+    if (!Number.isFinite(n)) throw new Error('召回权重解析失败: ' + spec)
+  }
+  return normalizeRecallWeights({
+    vector: nums[0]!,
+    lexical: nums[1]!,
+    decay: nums[2]!,
+    importance: nums[3]!,
+  })!
+}
+
 export interface RecallRuntime {
   /** 同步嵌入器；提供时用于查询向量与历史条目惰性补算 */
   embedding?: EmbeddingProvider | null
   /** 无同步嵌入器（如异步远程模型）时，声明查询向量对应的模型 id */
   vectorModel?: string
+  /** 召回权重；不给时按有无向量取默认 */
+  weights?: RecallWeights | null
 }
 
 export interface RecallResult {
@@ -67,10 +165,16 @@ export interface RecallResult {
   truncated: boolean
   /** 命中候选总数（含被裁掉的） */
   candidates: number
+  /** returnAllCandidates=true 时返回：全部候选条目（已按当前权重排序） */
+  all?: RecallEntry[]
 }
 
-export const DEFAULT_TOP_K = 8
-export const DEFAULT_BUDGET_TOKENS = 1200
+// 召回默认档位。8/1200 是拍脑袋定的，2026-12 用 LoCoMo / LongMemEval 实测调过：
+// 证据进块率随块大小单调上升，块太小 reader 只能拒答，端到端分数被拖垮
+// （LoCoMo F1：8/1200 → 0.5333，16/2500 → 0.5868，24/4000 → 0.6106）。
+// 详见 docs/recall-weights.md §7.6。
+export const DEFAULT_TOP_K = 16
+export const DEFAULT_BUDGET_TOKENS = 2500
 export const HALF_LIFE_DAYS = 30
 
 /** 把查询拆成 FTS5 可用的词面与 LIKE 兜底词 */
@@ -92,8 +196,10 @@ export function buildRecallFilter(
   policy: Policy,
   principal: Principal,
   request: RecallRequest,
+  /** 动作名：召回用 recall，历史视图用 history，作用域按动作分别推导 */
+  action: string = 'recall',
 ): { filter: RecallFilter; denyAll: boolean } {
-  const perms = computeScopePermissions(policy, principal, 'recall')
+  const perms = computeScopePermissions(policy, principal, action)
   const scopes = [...perms.scopes.entries()].map(([key, classes]) => {
     const parsed = parseScope(key)
     return {
@@ -150,7 +256,7 @@ function normalizeRanks(rows: StoredRow[]): Map<string, number> {
 
 /** 找出同 subject + predicate 但取值不同的其它可见条目；不可见的绝不泄漏 */
 export function collectConflicts(
-  store: MemoryStore,
+  store: Store,
   policy: Policy,
   principal: Principal,
   fact: Fact,
@@ -185,7 +291,7 @@ export function collectConflicts(
  * 过滤发生在 SQL 的 WHERE 里，应用层只做打分、裁剪与打决策轨迹。
  */
 export function recall(
-  store: MemoryStore,
+  store: Store,
   policy: Policy,
   principal: Principal,
   request: RecallRequest,
@@ -309,6 +415,7 @@ export function recall(
   const norm = normalizeRanks(rows)
   const hasLexical = rows.some((r) => typeof r.rank === 'number')
   const useVector = Boolean(queryVector && queryVector.length) && rows.some((r) => typeof r.vec_sim === 'number')
+  const weights = runtime.weights ?? (useVector ? DEFAULT_RECALL_WEIGHTS : DEFAULT_RECALL_WEIGHTS_NO_VECTOR)
   const now = Date.now()
   const scored = rows
     .map((row) => {
@@ -317,10 +424,12 @@ export function recall(
       const vector = typeof row.vec_sim === 'number' ? row.vec_sim : null
       const decay = timeDecay(fact.createdAt, now)
       const importance = fact.importance ?? 0.5
-      // 有向量时按设计权重 0.5/0.25/0.15/0.10；无向量时退化为 0.6/0.25/0.15
-      const score = useVector
-        ? 0.5 * (vector ?? 0) + 0.25 * lexical + 0.15 * decay + 0.1 * importance
-        : 0.6 * lexical + 0.25 * decay + 0.15 * importance
+      // 权重可被部署方覆盖；没覆盖时保持历史默认（有向量 0.5/0.25/0.15/0.10，无向量 0.6/0.25/0.15）
+      const score =
+        weights.vector * (vector ?? 0) +
+        weights.lexical * lexical +
+        weights.decay * decay +
+        weights.importance * importance
       return {
         fact,
         score,
@@ -330,11 +439,13 @@ export function recall(
     .sort((a, b) => b.score - a.score)
 
   const entries: RecallEntry[] = []
+  const allEntries: RecallEntry[] = []
+  const collectAll = request.returnAllCandidates === true
   let usedTokens = 0
   let truncated = false
 
   for (const { fact, score, scores } of scored) {
-    if (entries.length >= topK) {
+    if (entries.length >= topK && !collectAll) {
       truncated = true
       break
     }
@@ -376,9 +487,15 @@ export function recall(
     }
     const conflicts = collectConflicts(store, policy, principal, fact)
     if (conflicts.length) entry.conflicts = conflicts
+    if (collectAll) allEntries.push(entry)
+    if (entries.length >= topK) continue
     const cost = estimateTokens(fact.content) + 16
     if (usedTokens + cost > budgetTokens && entries.length > 0) {
       truncated = true
+      // 预算只裁「返回给调用方的条目」。候选集必须完整：
+      // 否则「权重只影响排序、不影响候选集」这条前提就不成立——
+      // 换一个 token 预算就换了一个候选池，离线换权重重排也就不可信了。
+      if (collectAll) continue
       break
     }
     entries.push(entry)
@@ -400,5 +517,6 @@ export function recall(
     budgetTokens,
     truncated,
     candidates: rows.length,
+    ...(collectAll ? { all: allEntries } : {}),
   }
 }

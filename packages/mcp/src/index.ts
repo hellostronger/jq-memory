@@ -66,7 +66,25 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
       inputSchema: {
         query: z.string().describe('检索词'),
         as_of: z.number().optional().describe('时间戳，走历史视图'),
-        top_k: z.number().optional().describe('返回条数，默认 8'),
+        top_k: z
+          .number()
+          .optional()
+          .describe('返回条数，默认 16；对话型记忆实测 ≥16 时证据命中率明显更高（docs/recall-weights.md §7.6）'),
+        budget_tokens: z
+          .number()
+          .optional()
+          .describe(
+            'token 预算，默认 2500；超预算的条目会被裁掉。预算不够时 top_k 是空转的——' +
+              '看返回里的 truncated / used_tokens 再决定调哪个（docs/recall-weights.md §7.6）',
+          ),
+        block_style: z
+          .enum(['full', 'lean', 'marked'])
+          .optional()
+          .describe(
+            '记忆块样式：full（默认，带 scope/密级/来源/时间）、lean（只给内容，' +
+              '实测 token 少一半且 token-F1 更高）、marked（标出最相关的一条并给相关度）。' +
+              '只影响给模型看的文本，不影响权限过滤与审计',
+          ),
       },
     },
     async (args: Record<string, unknown>) => {
@@ -77,6 +95,8 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
           query: args.query,
           ...(args.as_of !== undefined ? { as_of: args.as_of } : {}),
           ...(args.top_k !== undefined ? { top_k: args.top_k } : {}),
+          ...(args.budget_tokens !== undefined ? { budget_tokens: args.budget_tokens } : {}),
+          ...(args.block_style !== undefined ? { block_style: args.block_style } : {}),
         }),
       })
       const lines = (data.entries ?? []).map(
@@ -95,12 +115,21 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
       title: '写入记忆',
       description:
         '写入一条事实，条目的 owner 与密级由服务端按主体身份打上。' +
-        '不接受 owner、tenant_id 之类的身份参数。',
+        '不接受 owner、tenant_id 之类的身份参数。' +
+        '若给同一 subject + predicate 再写一次不同取值，服务端会自动顶替旧值（旧值留档可查），' +
+        '所以「同一件事变了」最好带上 subject/predicate。',
       inputSchema: {
         text: z.string().describe('要记住的内容'),
         scope: z.string().describe('作用域键，如 user:u_1024、project:jq-memory'),
         source_event: z.string().describe('来源事件标识，用于回溯'),
         ttl_ms: z.number().optional().describe('存活毫秒数'),
+        kind: z
+          .enum(['fact', 'preference', 'decision', 'procedure', 'episode'])
+          .optional()
+          .describe('记忆类型，默认 fact'),
+        subject: z.string().optional().describe('主语，如 staging；与 predicate 一起构成合并键'),
+        predicate: z.string().optional().describe('谓词，如 host；与 subject 一起构成合并键'),
+        object: z.string().optional().describe('取值，如 10.0.0.9:8080'),
       },
     },
     async (args: Record<string, unknown>) => {
@@ -112,6 +141,10 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
           scope: args.scope,
           source_event: args.source_event,
           ...(args.ttl_ms !== undefined ? { ttl_ms: args.ttl_ms } : {}),
+          ...(args.kind !== undefined ? { kind: args.kind } : {}),
+          ...(args.subject !== undefined ? { subject: args.subject } : {}),
+          ...(args.predicate !== undefined ? { predicate: args.predicate } : {}),
+          ...(args.object !== undefined ? { object: args.object } : {}),
         }),
       })
       return {

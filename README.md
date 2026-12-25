@@ -175,7 +175,7 @@ dsh --profile headless --patch ./examples/dsh.cordis.yml "请记住：我的测�
 dsh --profile headless --patch ./examples/dsh.cordis.yml --session-id <上一轮的 session id> "我的测试代号是什么？"
 ```
 
-实测已在 dsh 0.2.2-rc.1 上跑通「写入 → 跨轮召回」全链路，逐条证据见 [docs/dsh-integration.md](docs/dsh-integration.md)。
+实测已在 dsh 0.2.2-rc.1 上跑通「写入 → 跨轮召回」全链路（DeepSeek-Flash 与 MiniMax M3.1-Flash 两个模型各跑一遍），逐条证据见 [docs/dsh-integration.md](docs/dsh-integration.md)。端口被别的部署占着时，把网关 `--port` 与插件 `baseUrl` 一起换掉即可。
 
 **记忆范围谁说了算**：三层，都不在 agent 手里 ——
 

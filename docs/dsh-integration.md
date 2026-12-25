@@ -116,6 +116,12 @@ dsh --profile headless --patch .\examples\dsh.cordis.yml --json "请记住：我
 dsh --profile headless --patch .\examples\dsh.cordis.yml --session-id <session-id> --json "我的测试代号是什么？只回答代号本身。"
 ```
 
+> **端口冲突**：本机 `8787` 被 `D:\correct_your_life\memory` 那套**独立的** jq-memory 部署占着
+> （它复用本仓库的 `packages/server/dist/bin.js`，但 cwd 在那个目录，读的是自己那套
+> `policy.yaml` / `auth.yaml` / db，token 前缀 `jq_cyl_*`、租户 `t_correct_your_life`）。
+> 症状很隐蔽：`/v1/health` 是通的、规则数与嵌入器都一样，只有带 token 的请求一律 401。
+> 测试时把网关 `--port` 与插件 `baseUrl` 一起换到 8788 即可。
+
 ## 实测证据
 
 **会话日志**（`$DSH_HOME/sessions/--D-jq-memory--/<session-id>/session.v4.jsonl.zstd`，多帧 zstd）里能看到：
@@ -152,6 +158,7 @@ write  | allow | user:u_1024 | self-write | 1
 | 会话 id 抄错一位 | `--session-id` 报 `does not exist` | id 取自 `--json` 第一条事件，别手抄 |
 | dsh Windows 沙箱 `grantWrite` 报 Win32 5 | pwsh 工具整个不可用，模型陷在探索里会超时 | 与插件无关；模型行为差异会被放大 |
 | 规则式抽取整句都存 | 记忆里混进给 agent 的指令 | 在第一个句子终止符处截断（`cutAtSentenceEnd`） |
+| 本机 8787 被另一套 jq-memory 部署占着 | `/v1/health` 通但带 token 全 401 | 网关与插件一起换端口（8788） |
 
 ## 已知边界
 

@@ -48,7 +48,8 @@ reader/judge 与单系统端到端 harness **共用同一份代码**（`benchmar
 
 | 适配器 | 被测对象 | 状态 | 已知偏差 |
 |---|---|---|---|
-| `mem0_adapter.py` | mem0 1.0.0（qdrant 向量库 + `Memory.add` / `Memory.search`） | **可跑** | 写入走 `infer=False`（原文直存），不走它的 LLM 抽取；检索是纯向量（1.0.0 无 BM25 混合，GitHub main 才有） |
+| `mem0_adapter.py` | mem0 1.0.0（qdrant 向量库 + `Memory.add` / `Memory.search`） | **可跑** | 写入走 `infer=False`（原文直存），不走它的 LLM 抽取；检索是**纯向量**（1.0.0 无 BM25 混合，GitHub main 才有） |
+| `mem0_hybrid_adapter.py` | mem0 **2.2.1**（GitHub main / PyPI 最新）——qdrant + **BM25 稀疏检索**混合 | **可跑**（需单独 venv） | 同上；另外 **entity boost 实际为 0**：实体与记忆的链接发生在它的 LLM 抽取路径上，本对照用 `infer=False` 原文入库，所以混合只含「语义 + BM25」 |
 | `langmem_adapter.py` | LangGraph `InMemoryStore` 语义检索（LangMem 的存储底座） | **可跑** | 只测存储与检索，**不测 LangMem 的 LLM 记忆管理者**（每条语料一次 LLM 调用，不可复现） |
 | `stub_adapter.py` | 纯词面重叠基线 | **可跑** | 无框架，只是下限参照；同时用于不装任何框架时自测整条链路 |
 | `cognee_adapter.py` | Cognee 知识图谱 | 未接入 | 它的 `add` 走 LLM 抽取 + 图谱构建（6000 条语料 = 6000 次 LLM 调用），且需要 OpenAI 兼容端点；本机只有 Anthropic 协议网关 |
@@ -63,13 +64,24 @@ reader/judge 与单系统端到端 harness **共用同一份代码**（`benchmar
 对照评测建议用**仓库内隔离的 venv**，不污染全局 Python：
 
 ```bash
+# mem0 1.0.0 / LangMem / LangGraph
 python -m venv benchmarks/.venv --system-site-packages
 benchmarks/.venv/Scripts/python.exe -m pip install mem0ai langmem langgraph
+
+# mem0 2.2.1（BM25 混合检索对手；单独 venv，避免和 1.0.0 抢依赖）
+python -m venv benchmarks/.venv-gh
+benchmarks/.venv-gh/Scripts/python.exe -m pip install 'mem0ai @ git+https://github.com/mem0ai/mem0.git' fastembed spacy
+benchmarks/.venv-gh/Scripts/python.exe -m spacy download en_core_web_sm
 ```
 
 runner 会优先用 `benchmarks/.venv/Scripts/python.exe`，找不到就用 `python`；也可以 `--python <路径>` 指定。
+`mem0-hybrid` 这一行在 `REGISTRY` 里自带 `python` 字段，指向 `benchmarks/.venv-gh/`，不依赖 `--python`。
 
-> `benchmarks/.venv/` 已在 `.gitignore` 里，不入库。
+> 两个 venv 都在 `.gitignore` 里，不入库。
+>
+> mem0 2.x 的 BM25 依赖两样东西：fastembed 的 `Qdrant/bm25` 稀疏编码器（首次运行会联网下载模型），
+> 以及 spaCy 的 `en_core_web_sm`（分词/词形还原）。**没装 spaCy 的话 mem0 也能跑**，
+> 但它的 BM25 分词会退化成不词形还原的原文切词，对手就被削弱了——所以务必装上。
 
 ## 怎么跑
 
@@ -115,4 +127,11 @@ LangMem 的管理者会合并与总结。**这些正是各家最核心的差异*
   向量查表落空、退化成哈希嵌入，语义检索直接跑偏（实测目标条目全部掉出候选池）。
 - **mem0 不要一个 scope 一个实例**：mem0 初始化会做 qdrant 迁移并锁目录，
   第二个实例开同一个目录会撞 `WinError 32`。用单实例 + `user_id` 隔离作用域。
+- **外部框架的条目字段名是 `source_event`，jq-memory 是 `sourceEvent`**：
+  算「块内命中」之前必须先归一，否则外部框架的块内命中会永远是 0——
+  而 hit@k 走的是候选池那条路，不受影响，这种 bug 藏在结果里很难发现。
+  归一函数在 `benchmarks/h2h_common.mjs` 的 `toRenderable`，有单测盯着。
+- **mem0 2.x 的 `search()` 用 `filters={...}` 而不是 `user_id=` 顶层参数**，
+  顶层传 `user_id` 会直接抛 `ValueError`；`threshold` 默认 0.1 会卡掉低语义分候选，
+  对照里显式传 `threshold=0.0` 给对手最大自由度。
 

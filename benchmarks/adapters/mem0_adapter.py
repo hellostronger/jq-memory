@@ -29,6 +29,8 @@ class Mem0System(BaseSystem):
         # mem0 会往 ~/.mem0 写 qdrant 迁移锁与 history db；评测里必须隔离，
         # 否则会污染用户家目录，还可能撞上残留的 .lock（WinError 32）。
         os.environ["MEM0_DIR"] = self._tmp
+        # 关掉 mem0 的 PostHog 遥测：评测语料不该外传，也避免网络噪声拖慢检索
+        os.environ["MEM0_TELEMETRY"] = "False"
         self._mem = None
 
     def _patch_factories(self) -> None:

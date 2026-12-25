@@ -93,6 +93,55 @@ describe('对照评测（head-to-head）', () => {
     expect(mod.locomoF1('a b c', 'x y z')).toBe(0)
   })
 
+  it('外部框架的 source_event 在算命中标记之前完成归一', async () => {
+    const mod: any = await import('../../benchmarks/h2h_common.mjs')
+    // 外部框架返回 source_event
+    expect(mod.toRenderable({ id: 'a', content: 'x', source_event: 'D1:7' }, 'project:t').sourceEvent).toBe('D1:7')
+    // jq-memory 自己返回 sourceEvent
+    expect(mod.toRenderable({ id: 'b', content: 'x', sourceEvent: 'D1:8' }, 'project:t').sourceEvent).toBe('D1:8')
+    // runner 必须先归一再算命中标记；否则外部框架的「块内命中」永远是 0
+    const runner = readFileSync(ROOT + 'benchmarks/run_head2head_bench.mjs', 'utf-8')
+    expect(runner).toContain('const rendered = cropped.entries.map((e) => toRenderable(e, c.scope))')
+    expect(runner).toContain('hitTop: rendered.some(')
+  })
+
+  it('McNemar 精确检验给出已知的 p 值', async () => {
+    const { mcnemarExact }: any = await import('../../benchmarks/h2h_common.mjs')
+    expect(mcnemarExact(0, 0).p).toBe(1)
+    // n=7：P(X<=1)=8/128 → 双侧 0.125
+    expect(mcnemarExact(6, 1).p).toBeCloseTo(0.125, 9)
+    expect(mcnemarExact(1, 6).p).toBeCloseTo(0.125, 9)
+    // n=7：P(X<=0)=1/128 → 双侧 0.015625
+    expect(mcnemarExact(7, 0).p).toBeCloseTo(0.015625, 9)
+    // 大 n 不能溢出成 Infinity
+    const big = mcnemarExact(5000, 3000)
+    expect(big.p).toBeGreaterThan(0)
+    expect(big.p).toBeLessThan(0.001)
+  })
+
+  it('bootstrap 区间可复现且包住均值', async () => {
+    const { bootstrapCI }: any = await import('../../benchmarks/h2h_common.mjs')
+    const diffs = Array.from({ length: 80 }, (_, i) => (i % 7 === 0 ? 0.5 : 0))
+    const a = bootstrapCI(diffs)
+    const b = bootstrapCI(diffs)
+    expect(a).toEqual(b)
+    expect(a.lo).toBeLessThan(a.mean)
+    expect(a.hi).toBeGreaterThan(a.mean)
+    const z = bootstrapCI(new Array(10).fill(0))
+    expect(z.lo).toBe(0)
+    expect(z.hi).toBe(0)
+  })
+
+  it('mem0 2.x 混合检索被登记为独立对手，且用独立 venv', () => {
+    const runner = readFileSync(ROOT + 'benchmarks/run_head2head_bench.mjs', 'utf-8')
+    expect(runner).toContain("'mem0-hybrid'")
+    expect(runner).toContain('mem0_hybrid_adapter.py')
+    // mem0 2.x 装在 .venv-gh，不能和 1.0.0 共用 .venv
+    expect(runner).toContain('.venv-gh')
+    // 适配器文件必须在
+    expect(existsSync(ROOT + 'benchmarks/adapters/mem0_hybrid_adapter.py')).toBe(true)
+  })
+
   it('协议文档与实现的 op 集合一致', () => {
     const doc = readFileSync(ROOT + 'benchmarks/adapters/README.md', 'utf-8')
     const impl = readFileSync(ROOT + 'benchmarks/adapters/_benchmem.py', 'utf-8')

@@ -48,11 +48,19 @@ import {
   renderBlock,
   cropToBudget,
 } from './e2e_common.mjs'
+import { toRenderable, targetRanks } from './h2h_common.mjs'
 
 // ---- 系统登记表 ----
 const REGISTRY = {
   'jq-memory': { kind: 'builtin', label: 'jq-memory（混合检索 + 可配权重）' },
-  mem0: { kind: 'adapter', script: 'mem0_adapter.py', label: 'mem0（纯向量检索）' },
+  mem0: { kind: 'adapter', script: 'mem0_adapter.py', label: 'mem0 1.0.0（纯向量检索）' },
+  'mem0-hybrid': {
+    kind: 'adapter',
+    script: 'mem0_hybrid_adapter.py',
+    label: 'mem0 2.2.1（语义 + BM25 混合检索）',
+    // mem0 2.x 装在独立 venv（.venv-gh），与 1.0.0 的依赖互不干扰
+    python: join('benchmarks', '.venv-gh', 'Scripts', 'python.exe'),
+  },
   langmem: { kind: 'adapter', script: 'langmem_adapter.py', label: 'LangGraph Store 语义检索（LangMem 底座）' },
   'lexical-baseline': { kind: 'adapter', script: 'stub_adapter.py', label: '词面基线（无框架依赖）' },
 }
@@ -89,9 +97,10 @@ const PYTHON = arg('python', defaultPython())
 
 // ---- 外部框架适配器（JSONL 管道）----
 class Adapter {
-  constructor(name, script) {
+  constructor(name, script, python) {
     this.name = name
     this.script = join('benchmarks', 'adapters', script)
+    this.python = python ?? PYTHON
     this.pending = []
     this.buffer = ''
     this.stderr = ''
@@ -99,7 +108,7 @@ class Adapter {
   }
 
   async start() {
-    this.proc = spawn(PYTHON, [this.script], { stdio: ['pipe', 'pipe', 'pipe'] })
+    this.proc = spawn(this.python, [this.script], { stdio: ['pipe', 'pipe', 'pipe'] })
     this.proc.stdout.setEncoding('utf8')
     this.proc.stdout.on('data', (chunk) => {
       this.buffer += chunk
@@ -198,20 +207,6 @@ function rankMetrics(pool, targets, ks) {
   return agg
 }
 
-function toRenderable(entry, scope) {
-  return {
-    id: entry.id,
-    content: entry.content,
-    scope: entry.scope ?? scope,
-    classification: entry.classification ?? 'internal',
-    confidence: entry.confidence ?? 0.5,
-    owner: entry.owner ?? 'n/a',
-    sourceEvent: entry.sourceEvent ?? entry.source_event ?? null,
-    createdAt: entry.createdAt ?? Date.now(),
-    score: entry.score,
-  }
-}
-
 function groupBy(cases, keyFn) {
   const groups = new Map()
   for (const c of cases) {
@@ -299,7 +294,7 @@ async function main() {
       let failed = null
       try {
         if (spec.kind === 'adapter') {
-          adapter = new Adapter(sysName, spec.script)
+          adapter = new Adapter(sysName, spec.script, spec.python)
           await adapter.start()
           const init = await adapter.send({
             op: 'init',
@@ -368,20 +363,25 @@ async function main() {
         const entries = got ? got.entries : []
         const pool = got ? got.pool : []
         const cropped = cropToBudget(entries, BUDGET)
-        const block = cropped.entries.length
-          ? renderBlock(
-              cropped.entries.map((e) => toRenderable(e, c.scope)),
-              BLOCK_STYLE,
-            )
-          : ''
+        // 先归一化字段名再算命中标记：外部框架返回的是 source_event，
+        // 直接读 e.sourceEvent 会永远是 undefined，导致它们的「块内命中」被记成 0
+        const rendered = cropped.entries.map((e) => toRenderable(e, c.scope))
+        const block = rendered.length ? renderBlock(rendered, BLOCK_STYLE) : ''
         items.push({
           question: c.question,
+          scope: c.scope,
+          type: c.type,
           groundTruth: c.groundTruth ?? c.answer,
           targets: c.targets,
           block,
           nEntries: cropped.entries.length,
           usedTokens: cropped.usedTokens,
           pool,
+          // 逐题命中标记：块内（top_k）与候选池，供配对检验（McNemar）用
+          hitTop: rendered.some((e) => e.sourceEvent && c.targets.has(e.sourceEvent)),
+          hitPool: pool.some((p) => p.key && c.targets.has(p.key)),
+          // 目标在候选池里的名次：事后可算任意 hit@k 的配对检验
+          targetRanks: targetRanks(pool, c.targets),
         })
       }
       // 各题分别算再平均：候选池是逐题的，不能拍平成一条
@@ -486,8 +486,13 @@ async function main() {
         seconds: (Date.now() - sysT0) / 1000,
         items: items.map((it) => ({
           question: it.question,
+          scope: it.scope,
+          type: it.type,
           groundTruth: it.groundTruth,
           nEntries: it.nEntries,
+          hitTop: it.hitTop,
+          hitPool: it.hitPool,
+          targetRanks: it.targetRanks,
           answer: it.answer,
           f1: DRY ? null : locomoF1(it.answer ?? '', it.groundTruth ?? ''),
         })),

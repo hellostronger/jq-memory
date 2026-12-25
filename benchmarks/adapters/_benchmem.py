@@ -109,6 +109,10 @@ class PrecomputedEmbedder:
             return list(hit)
         return local_embed(text, self.dim)
 
+    def embed_batch(self, texts: List[str], memory_action: Optional[str] = None) -> List[List[float]]:
+        """批量嵌入：mem0 2.x 的 entity boost 会调它，缺了会直接抛异常。"""
+        return [self.embed(t, memory_action) for t in texts]
+
 
 class BaseSystem:
     """适配器基类：负责协议分发，子类只实现 setup / recall。"""

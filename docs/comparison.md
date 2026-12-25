@@ -343,8 +343,8 @@ memory defense policy（detector / action / 排除标签）、`fact_budget` 的 
 | **TTL / 记忆老化** | 中。六家里也没有一家有，但 Graphiti 的 `invalid_at` 提醒我们这个维度迟早要做 | — |
 | **冲突仲裁** | 持平。我们不裁决，Hindsight 也不裁决（只有证据计数），mem0 / Letta 反而更激进 | §4.2 |
 | **rerank / explain / 时间感知检索** | 小但真实。mem0 有 `rerank`、`explain`、`reference_date`、`show_expired`，我们都没有 | `mem0/memory/main.py` |
-| **BM25 归一化方式** | 小。mem0 用 sigmoid 保分差，我们用 rank min-max 只保序 | `mem0/utils/scoring.py` |
-| **head-to-head 跑分** | 已补上第一批（mem0 / LangGraph Store / 词面基线，LoCoMo 80 题）。但覆盖面仍窄：Cognee / Hindsight / Letta 没接，LLM 抽取路径未纳入，样本量还压在噪声地板附近 | §九 |
+| **BM25 归一化方式** | 小。mem0 用 sigmoid 保分差，我们用 rank min-max 只保序。**已实测**：mem0 2.2.1 的 sigmoid 混合与我们的加权混合在检索层打平（见 §九） | `mem0/utils/scoring.py` |
+| **head-to-head 跑分** | 已补上：LoCoMo **全量 1986 题**的检索对照，对手含 mem0 1.0.0、**mem0 2.2.1（BM25 混合）**、LangGraph Store、词面基线，配对 McNemar 检验。但覆盖面仍窄：Cognee / Hindsight / Letta 没接，LLM 抽取路径未纳入，mem0 的 entity boost 与 rerank 未启用 | §九 |
 | **生态与维护** | 不可比。我们是一个新项目 | — |
 
 ---
@@ -456,95 +456,181 @@ Supermemory、MemU、OpenMemory、Memary、Zep 的托管版（与 Graphiti 同�
 源码级对比之外，现在有了**跑在同一把尺子下的分数**：`benchmarks/run_head2head_bench.mjs` +
 `benchmarks/adapters/`。这一节给的是**实测结果**，不是计划。
 
+> **本节结论在 2026-12-25 复核过一遍。**上一版写的是「检索层确定性领先」，
+> 复核时把对手换成了 mem0 当前的**最强配置**（2.2.1，语义 + BM25 真混合检索），
+> 结论变成了「**打平**」。下面给的是修正后的数字。
+
 ### 9.1 公平性由代码保证
 
 | 维度 | 怎么固定的 |
 |---|---|
-| 题目 | 同一份数据集、同一抽样（`--stride`） |
+| 题目 | 同一份数据集、同一抽样（`--stride`）；配对检验按**下标**配对，不按问题文本（LoCoMo 里有 12 组同文异标的题） |
 | 语料 | 同一批种子条目，按 scope 分组，各系统拿到完全一样的输入 |
 | 向量 | 同一份预计算向量注入各框架（`--embeddings`）；不给时双方都用**逐字等价的本地哈希嵌入** |
 | 块 | 同一 `top_k` / `budget_tokens`，同一裁剪口径（`content token + 16`），同一渲染器（`e2e_common.mjs` 的 `renderBlock`） |
 | reader / judge | **同一份代码**：`run_e2e_bench.mjs` 与 `run_head2head_bench.mjs` 都从 `benchmarks/e2e_common.mjs` 取（`tests/canary/head2head.test.ts` 盯着这条） |
 | 块样式 | 统一 `lean`：`full` 里的 scope / 密级 / 置信度 是 jq-memory 独有的元数据，别家没有，塞进去等于让它们显示假信息 |
+| 对手版本 | mem0 1.0.0 与 2.2.1 装在**两个隔离 venv**（`.venv` / `.venv-gh`），互不抢依赖；`REGISTRY` 里逐个指定 `python` |
 
 写入路径统一为「**原文入库**」：mem0 的 LLM 裁判（ADD/UPDATE/DELETE）、Cognee 的图谱抽取、
 LangMem 的记忆管理者都不纳入本对照——每条语料一次 LLM 调用（6000 条 = 6000 次），
 成本高且带随机性，无法复现。**本对照测的是「同一份记忆，不同的检索与组装」。**
 
-### 9.2 实测（LoCoMo 分层抽样 80 题）
+### 9.2 检索层：全量 1986 题（不是抽样）
 
 环境：Windows 11 / Node 24 / Python 3.12 / **无 GPU**；语义向量 = 本地 bge-small-en-v1.5（384 维）；
-reader = judge = `DeepSeek-Flash`（本机 MCode 网关）；块样式 `lean`；`top_k=16` / `budget=2500`；
-候选池 64；提示词 `jqeval`；全部系统 0 失败。
+块样式 `lean`；`top_k=16` / `budget=2500`；候选池 64。
+检索层**不调 LLM**，同样的输入必然给出同样的排序，所以这里的数字没有 reader 噪声。
 
-| 系统 | 检索 hit@1 | hit@5 | hit@20 | mrr@20 | 块 token | 端到端 F1 | reader 误拒答 |
-|---|---|---|---|---|---|---|---|
-| **jq-memory**（混合检索 + 可配权重） | **0.425** | **0.688** | **0.762** | **0.526** | 915 | 0.3681 | 25 |
-| mem0 1.0.0（纯向量检索） | 0.312 | 0.588 | 0.725 | 0.421 | 890 | 0.3593 | 28 |
-| LangGraph Store 语义检索（LangMem 底座） | 0.312 | 0.588 | 0.725 | 0.421 | 890 | 0.3548 | 28 |
-| 纯词面基线（无框架） | 0.225 | 0.487 | 0.662 | 0.344 | 1132 | 0.3268 | 31 |
-| jq-memory（同一系统再跑一遍 = 噪声地板） | 0.425 | 0.688 | 0.762 | 0.526 | 915 | **0.3781** | 26 |
+| 系统 | hit@1 | hit@5 | hit@10 | hit@20 | mrr@20 | 块 token |
+|---|---|---|---|---|---|---|
+| **jq-memory**（混合检索 + 可配权重） | **0.340** | 0.591 | 0.690 | 0.767 | **0.453** | 935 |
+| mem0 2.2.1（语义 + BM25 混合） | 0.317 | **0.593** | **0.692** | **0.775** | 0.439 | 970 |
+| mem0 1.0.0（纯向量） | 0.277 | 0.522 | 0.620 | 0.712 | 0.386 | 912 |
+| LangGraph Store 语义检索（LangMem 底座） | 0.277 | 0.522 | 0.620 | 0.712 | 0.386 | 912 |
+| 纯词面基线（无框架） | 0.235 | 0.411 | 0.484 | 0.567 | 0.317 | 1148 |
 
-结果文件：`benchmarks/embedded/e2e-h2h-locomo.json`；运行日志：同目录 `.log`。
+配对检验（逐题配对，McNemar 精确检验 + bootstrap 95% 置信区间，脚本 `benchmarks/analyze_h2h.mjs`）：
 
-### 9.3 三个结论
+**jq-memory vs mem0 2.2.1（最强对手）**
 
-**一、检索层的差距是确定的，而且赢在「混合」上。**
+| 指标 | jq-memory | mem0-hybrid | 差值 | 仅 jq | 仅对手 | McNemar p | bootstrap 95%CI | 判定 |
+|---|---|---|---|---|---|---|---|---|
+| 块内 top16 命中 | 0.748 | **0.754** | −0.006 | 131 | 142 | 0.5451 | [−0.021, 0.012] | **打平** |
+| hit@1 | **0.340** | 0.317 | +0.023 | 256 | 210 | 0.0370 | [0.003, 0.045] | jq 略高 |
+| hit@5 | 0.591 | **0.593** | −0.002 | 187 | 191 | 0.8774 | [−0.021, 0.017] | **打平** |
+| hit@10 | 0.690 | **0.692** | −0.002 | 147 | 150 | 0.9076 | [−0.019, 0.016] | **打平** |
+| hit@20 | 0.767 | **0.775** | −0.008 | 123 | 138 | 0.3862 | [−0.023, 0.009] | **打平** |
+| 候选池 64 命中 | **0.930** | 0.876 | +0.054 | 137 | 30 | <1e-6 | [0.041, 0.066] | jq 高 |
 
-jq-memory 的 hit@1 0.425 vs 纯向量的 0.312（+0.112），mrr@20 0.526 vs 0.421（+0.105）。
-检索层是确定性的（同样的输入必然同样的排序），没有 reader 噪声，这个差距可以直接采信。
-根因也清楚：mem0 1.0.0 的检索**只有向量一路**（BM25 混合是 GitHub `main` 分支才有的，
-本机装到的 1.0.0 里没有 `mem0/utils/scoring.py`），LoCoMo 有一批「问法与原文用词完全不同」的题，
-词面那一路缺席时就漏了（hit@20 0.725 vs 0.762）。
+**jq-memory vs mem0 1.0.0 / LangGraph Store（纯向量）**
 
-**二、mem0 与 LangGraph Store 的检索指标一模一样——这反证了适配器是公平的。**
+| 指标 | jq-memory | 对手 | 差值 | McNemar p | bootstrap 95%CI |
+|---|---|---|---|---|---|
+| 块内 top16 命中 | 0.748 | 0.678 | +0.070 | <1e-6 | [0.054, 0.087] |
+| hit@1 | 0.340 | 0.277 | +0.062 | <1e-6 | [0.041, 0.085] |
+| hit@5 | 0.591 | 0.522 | +0.069 | <1e-6 | [0.047, 0.092] |
+| hit@20 | 0.767 | 0.712 | +0.055 | <1e-6 | [0.041, 0.069] |
 
-两者都是「同一批向量 + 余弦相似度 + 取 top-k」，排序必然一致，所以 hit@k 完全相同
-（0.312 / 0.588 / 0.725 / 0.421）。如果适配器给它们喂了不同的向量或不同的语料，这里不可能对上。
+**jq-memory vs 纯词面基线**
 
-**三、端到端 F1 的差距落在噪声地板里，不能当结论。**
+| 指标 | jq-memory | 词面基线 | 差值 | McNemar p | bootstrap 95%CI |
+|---|---|---|---|---|---|
+| 块内 top16 命中 | 0.748 | 0.541 | +0.207 | <1e-6 | [0.184, 0.229] |
+| hit@1 | 0.340 | 0.235 | +0.103 | <1e-6 | [0.085, 0.123] |
+| hit@5 | 0.591 | 0.411 | +0.179 | <1e-6 | [0.158, 0.202] |
+| hit@20 | 0.767 | 0.567 | +0.199 | <1e-6 | [0.177, 0.222] |
 
-同一个 jq-memory 跑两遍：0.3681 与 0.3781，**噪声地板 = 0.010**。
-jq-memory 与 mem0 的差是 0.009~0.019——**与噪声同量级**。
-也就是说：**「检索更强」并没有自动变成「答得更好」**，因为端到端分数的瓶颈是 reader 的行为
-（误拒答 25~31/80），reader 面对不同的块会犯不同的错，差来差去互相抵消。
+### 9.3 对手换成最强配置后，结论变了
 
-这正好印证了本仓库自己那条结论（[recall-weights.md](recall-weights.md) §7.2）：端到端的第一瓶颈是 reader，不是排序。
-所以「打平甚至超越」这句话，**目前站得住的是检索层与治理层**；端到端分数还不具备区分度——
-要做出更强的端到端主张，得先压 reader 的误拒答，或者把样本量拉到噪声地板以下（每组 400+ 题）。
+上一版结论写的是「检索层的差距是确定的」。**那句话只在打 mem0 1.0.0（纯向量）时成立。**
+复核时发现 mem0 1.0.0 的 `search()` 只调 `_search_vector_store`——**检索只有向量一路**，
+BM25 混合是 GitHub `main` 分支才有的能力。拿它当对手，等于拿对方的简化版比。
 
-### 9.4 这一轮没覆盖的
+于是把 mem0 **2.2.1**（GitHub main / PyPI 最新）装进独立 venv 并写了 `mem0_hybrid_adapter.py`：
+它的 `_search_vector_store` 内部是「语义检索 over-fetch → qdrant BM25 稀疏检索 → sigmoid 归一 →
+加性打分 → 排序」，**这是 mem0 现在的默认能力**。BM25 依赖 fastembed 的 `Qdrant/bm25` 稀疏编码器
+与 spaCy `en_core_web_sm`，两者都装上了并单独验证过：
+把查询向量换成与语料正交（语义分≈0）时，只有含查询词的条目能被 BM25 排到第一，
+说明词面这一路确实在起作用，不是退化成了纯向量。
+
+换上这个对手之后，jq-memory 的检索优势**基本被抹平**：hit@5 / hit@10 / hit@20 / 块内命中
+四项全部落在打平区间（p = 0.39 ~ 0.91），只有 hit@1 微弱领先（+0.023，p = 0.037）。
+候选池 64 命中 jq-memory 明显更高（0.930 vs 0.876），但那是**候选集来源不同**：
+mem0 的候选池从语义检索的 256 条 over-fetch 里再按混合分排序，jq-memory 的候选池直接来自加权排序。
+
+按题型拆开看，两边各有胜负，不是单边压制：
+
+| 题型 | 题数 | jq-memory hit@1 | mem0-hybrid hit@1 | jq-memory 块内命中 | mem0-hybrid 块内命中 |
+|---|---|---|---|---|---|
+| single_hop | 841 | **0.396** | 0.353 | **0.800** | 0.781 |
+| temporal | 321 | 0.430 | **0.467** | 0.807 | **0.822** |
+| multi_hop | 282 | 0.206 | **0.262** | 0.762 | **0.777** |
+| adversarial | 446 | **0.305** | 0.204 | 0.648 | **0.697** |
+| open_domain | 96 | 0.104 | **0.177** | **0.521** | 0.479 |
+
+### 9.4 端到端
+
+<!--E2E-->
+
+### 9.5 结论（修正版）
+
+**一、检索层：对纯向量对手领先确定，对当前最强对手打平。**
+对 mem0 1.0.0 / LangGraph Store（纯向量）jq-memory 的领先是确定的（McNemar p < 1e-6，
+bootstrap CI 不跨 0）；对 mem0 2.2.1（语义 + BM25 混合）则是**打平**。
+所以「jq-memory 的检索强于开源方案」这句话现在只能限定成：
+**强于纯向量检索方案，不强于混合检索方案。**
+
+**二、词面基线反证了「混合一定赢」。**
+纯词面基线 hit@1 只有 0.235，比两个向量方案都低；jq-memory 把词面信号和向量信号
+按权重加起来（0.340），比任何单一路线都高。**「混合」本身是有效的，
+但 mem0 2.2.1 已经用另一套权重做到了同一水平。**
+
+**三、端到端仍然打平，瓶颈在 reader 不在排序。**
+见 9.4：同一个 jq-memory 跑两遍的差值就是 reader 随机性带来的噪声地板，
+系统间差值小于它，就只能叫打平。这一条与本仓库自己的结论一致
+（[recall-weights.md](recall-weights.md) §7.2：端到端的第一瓶颈是 reader）。
+
+**四、诚实的边界。**
+本对照只覆盖了**检索与组装**这一层，没覆盖各框架的 LLM 抽取路径（mem0 的 ADD/UPDATE/DELETE 裁判、
+Cognee 的图谱抽取、LangMem 的记忆管理者）——那一层才是各家差异最大的地方，本轮没有纳入。
+也没有覆盖 Cognee / Hindsight / Letta（见 9.6）。
+因此本节的结论应当读作：**在「同一份记忆、不同检索实现」这个口径下，
+jq-memory 与 mem0 当前最强配置在检索层打平、治理层（权限/密级/审计/冲突标注）我们领先。**
+而不是「全面超过开源方案」。
+
+### 9.6 这一轮没覆盖的
 
 | 没覆盖 | 为什么 |
 |---|---|
 | 各框架的 **LLM 抽取路径** | 每条语料一次 LLM 调用（6000 条 = 6000 次），成本高且带随机性，无法复现 |
 | **Cognee / Hindsight / Letta** | Cognee 要 OpenAI 兼容端点 + 全量 LLM 抽取；Hindsight 的 PyPI 包在本机 wheel 构建失败；Letta 需要起 server 且写入走 agent 工具调用 |
+| **mem0 的 entity boost** | 实体与记忆的链接发生在它的 LLM 抽取路径上；本对照用 `infer=False` 原文入库，所以这一路实际为 0——mem0 2.2.1 的混合只含「语义 + BM25」 |
+| **mem0 的 rerank** | 需要额外模型（LLM 或 cross-encoder），会引入新的不可控变量；mem0 2.2.1 的 `search()` 默认就是 `rerank=False`，我们与默认一致 |
 | **LongMemEval 对照** | 本轮只跑了 LoCoMo；LME 走 judge 口径，命令同构：`--dataset longmemeval --embeddings benchmarks/embedded/lme.json` |
-| **全量题数** | 80 题是抽样；网关账号级限流下全量对照要跑几小时 |
-| **LLM token 成本对比** | 这一轮网关的 usage 上报中途失真（同一批块，后三个系统报的 token 明显偏低），不能当成本结论；表里的「块 token」是本仓库自己算的，可信 |
+| **LLM token 成本对比** | 网关的 usage 上报中途失真（同一批块，后几个系统报的 token 明显偏低），不能当成本结论；表里的「块 token」是本仓库自己算的，可信 |
 
-### 9.5 怎么复现
+### 9.7 怎么复现
 
 ```bash
 # 1) 对照环境（不污染全局 Python）
 python -m venv benchmarks/.venv --system-site-packages
 benchmarks/.venv/Scripts/python.exe -m pip install mem0ai langmem langgraph
+python -m venv benchmarks/.venv-gh
+benchmarks/.venv-gh/Scripts/python.exe -m pip install 'mem0ai @ git+https://github.com/mem0ai/mem0.git' fastembed spacy
+benchmarks/.venv-gh/Scripts/python.exe -m spacy download en_core_web_sm
 
 # 2) 先 dry-run 验链路（不调 LLM，不烧 token）
 node benchmarks/run_head2head_bench.mjs --dataset locomo \
   --systems jq-memory,mem0,langmem,lexical-baseline \
   --embeddings benchmarks/embedded/locomo.json --stride 20 --limit 80 --dry-run
 
-# 3) 正式对照（带一个重复的 jq-memory 量噪声地板）
+# 3) 全量检索对照（四个对手）
 node benchmarks/run_head2head_bench.mjs --dataset locomo \
-  --systems jq-memory,mem0,langmem,lexical-baseline,jq-memory \
-  --embeddings benchmarks/embedded/locomo.json --stride 20 --limit 80 \
-  --llm gateway --rpm 40 --out benchmarks/embedded/e2e-h2h-locomo.json
+  --systems jq-memory,mem0,langmem,lexical-baseline \
+  --embeddings benchmarks/embedded/locomo.json --dry-run \
+  --out benchmarks/embedded/e2e-h2h-retrieval-locomo-v2.json
+
+# 4) 全量检索对照（最强对手 mem0 2.2.1 混合检索）
+node benchmarks/run_head2head_bench.mjs --dataset locomo \
+  --systems jq-memory,mem0-hybrid \
+  --embeddings benchmarks/embedded/locomo.json --dry-run \
+  --out benchmarks/embedded/e2e-h2h-retrieval-mem0h.json
+
+# 5) 统计检验（配对 McNemar + bootstrap + 分组拆解）
+node benchmarks/analyze_h2h.mjs benchmarks/embedded/e2e-h2h-retrieval-locomo-v2.json \
+  --md benchmarks/embedded/h2h-retrieval-locomo.md
+
+# 6) 端到端对照（带一个重复的 jq-memory 量噪声地板）
+node benchmarks/run_head2head_bench.mjs --dataset locomo \
+  --systems jq-memory,mem0,mem0-hybrid,jq-memory \
+  --embeddings benchmarks/embedded/locomo.json --stride 5 --limit 397 \
+  --llm gateway --rpm 45 --out benchmarks/embedded/e2e-h2h-locomo-v2.json
 ```
 
 适配器协议、各框架的已知偏差、加新适配器的步骤，见
 [benchmarks/adapters/README.md](../benchmarks/adapters/README.md)。
-
+统计检验与分组拆解的实现，见 `benchmarks/analyze_h2h.mjs` 与 `benchmarks/h2h_common.mjs`。
 ---
 
 *最后更新：2026-12-25。证据基于 2026-12 抓取的各项目 `main` 分支；上游更新后请按 §七 复核。*

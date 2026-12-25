@@ -227,15 +227,30 @@ node benchmarks/run_head2head_bench.mjs --dataset locomo \
   --systems jq-memory,mem0,langmem,lexical-baseline \
   --embeddings benchmarks/embedded/locomo.json --stride 20 --limit 80 --dry-run
 
+#    最强对手：mem0 2.2.1（语义 + BM25 真混合检索，装在独立的 .venv-gh 里）
 node benchmarks/run_head2head_bench.mjs --dataset locomo \
-  --systems jq-memory,mem0,langmem,lexical-baseline,jq-memory \
-  --embeddings benchmarks/embedded/locomo.json --stride 20 --limit 80 \
-  --llm gateway --rpm 40 --out benchmarks/embedded/e2e-h2h-locomo.json
+  --systems jq-memory,mem0-hybrid \
+  --embeddings benchmarks/embedded/locomo.json --dry-run \
+  --out benchmarks/embedded/e2e-h2h-retrieval-mem0h.json
+
+#    统计检验：配对 McNemar + bootstrap 95%CI + 按题型/会话拆解
+node benchmarks/analyze_h2h.mjs benchmarks/embedded/e2e-h2h-retrieval-locomo-v2.json \
+  --md benchmarks/embedded/h2h-retrieval-locomo.md
+
+node benchmarks/run_head2head_bench.mjs --dataset locomo \
+  --systems jq-memory,mem0,mem0-hybrid,jq-memory \
+  --embeddings benchmarks/embedded/locomo.json --stride 5 --limit 397 \
+  --llm gateway --rpm 45 --out benchmarks/embedded/e2e-h2h-locomo-v2.json
 ```
 
 > 最后一个重复的 `jq-memory` 是**噪声地板**：同一套记忆、同一段提示词再跑一遍，
 > 两次的差值就是 reader 自身随机性的抖动——小于它的差值不能当结论。
 > 适配器协议与各框架的已知偏差见 [benchmarks/adapters/README.md](benchmarks/adapters/README.md)。
+>
+> **对照结论（全量 1986 题，配对检验）**：对纯向量对手（mem0 1.0.0 / LangGraph Store）
+> jq-memory 检索层确定性领先（McNemar p < 1e-6）；**对 mem0 2.2.1（语义 + BM25 混合）则是打平**
+> （hit@5 / hit@10 / hit@20 / 块内命中全部落在打平区间）。端到端差距仍在 reader 噪声地板以内。
+> 细节、题型拆解与诚实边界见 [docs/comparison.md](docs/comparison.md) §九。
 
 细节与实测见 [docs/recall-weights.md](docs/recall-weights.md)。
 
@@ -248,8 +263,8 @@ packages/mcp         MCP stdio server：5 个工具，全部走 REST
 packages/dsh-plugin  dsh Cordis 插件：pre-step 召回 / turn-end 写入（规则式或 LLM 抽取）
 packages/sync        多端同步：合并内核 + 离线文件格式 + 同步引擎与 CLI
 tests/canary         越权矩阵 + 延迟增量验收 + HTTP 混合检索/冲突用例 + 同步与回归用例
-benchmarks           主流记忆评测集（见 docs/benchmarks.md）+ 自测 harness（embed_seeds.py 预计算向量 / run_retrieval_bench.mjs 检索层 + 网格搜索 / run_e2e_bench.mjs 端到端 / run_e2e_suite.mjs 矩阵 / attribute_e2e.mjs 归因拆分 / summarize_e2e.mjs 汇总 / run_head2head_bench.mjs 多系统对照）
-benchmarks/adapters  对照评测适配器：把开源记忆框架包成同一套 JSONL 协议（mem0 / LangGraph Store / 词面基线），见该目录 README.md
+benchmarks           主流记忆评测集（见 docs/benchmarks.md）+ 自测 harness（embed_seeds.py 预计算向量 / run_retrieval_bench.mjs 检索层 + 网格搜索 / run_e2e_bench.mjs 端到端 / run_e2e_suite.mjs 矩阵 / attribute_e2e.mjs 归因拆分 / summarize_e2e.mjs 汇总 / run_head2head_bench.mjs 多系统对照 / analyze_h2h.mjs 配对统计检验）
+benchmarks/adapters  对照评测适配器：把开源记忆框架包成同一套 JSONL 协议（mem0 1.0.0 / mem0 2.2.1 混合检索 / LangGraph Store / 词面基线），见该目录 README.md
 policy.yaml          策略示例；auth.yaml 是 token 到主体的绑定
 ```
 

@@ -19,6 +19,7 @@ benchmarks/.env.local
 
 # 对照评测用的隔离 Python 环境（不污染全局 Python，也不入库）
 benchmarks/.venv/
+benchmarks/.venv-gh/
 
 # 其它工具在本目录留下的状态，不属于本项目
 .workbuddy-ai/

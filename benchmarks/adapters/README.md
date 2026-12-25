@@ -52,12 +52,50 @@ reader/judge 与单系统端到端 harness **共用同一份代码**（`benchmar
 | `mem0_hybrid_adapter.py` | mem0 **2.2.1**（GitHub main / PyPI 最新）——qdrant + **BM25 稀疏检索**混合 | **可跑**（需单独 venv） | 同上；另外 **entity boost 实际为 0**：实体与记忆的链接发生在它的 LLM 抽取路径上，本对照用 `infer=False` 原文入库，所以混合只含「语义 + BM25」 |
 | `langmem_adapter.py` | LangGraph `InMemoryStore` 语义检索（LangMem 的存储底座） | **可跑** | 只测存储与检索，**不测 LangMem 的 LLM 记忆管理者**（每条语料一次 LLM 调用，不可复现） |
 | `stub_adapter.py` | 纯词面重叠基线 | **可跑** | 无框架，只是下限参照；同时用于不装任何框架时自测整条链路 |
+| `governance_adapter.py` | 治理评测三框架（mem0 1.0.0 / mem0 2.2.1 / LangGraph Store） | **可跑** | 见下面「治理评测适配器」一节 |
 | `cognee_adapter.py` | Cognee 知识图谱 | 未接入 | 它的 `add` 走 LLM 抽取 + 图谱构建（6000 条语料 = 6000 次 LLM 调用），且需要 OpenAI 兼容端点；本机只有 Anthropic 协议网关 |
 | `hindsight_adapter.py` | Hindsight retain/recall | 未接入 | PyPI 包在本机构建失败（wheel 构建错误） |
 | `letta_adapter.py` | Letta archival memory | 未接入 | 需要起 Letta server，且写入要走 agent 工具调用 |
 
 「未接入」不是「不接」，是**在当前环境里没法做出公平且可复现的对照**。
 真要接，需要先解决上面那一行的前置条件；接法与协议见本文件，其余框架照葫芦画瓢即可。
+
+## 治理评测适配器
+
+`governance_adapter.py` 服务的是另一套评测（`benchmarks/run_governance_bench.mjs`，
+口径见 [docs/governance-bench.md](../../docs/governance-bench.md)）。
+同一个脚本按 `--framework` 切三个框架：`mem0`（1.0.0）、`mem0-hybrid`（2.2.1）、`langgraph`。
+
+协议比检索对照多两个动作：
+
+```json
+{"op":"setup","items":[{"id":"...","content":"...","vector":[...],"scope":"project:alpha","classification":"internal","owner":"user:u_alice"}]}
+{"op":"recall","query":"...","query_vector":[...],"top_k":64,"mode":"raw|guarded","allow":[{"scope":"project:alpha","classification":"public"}]}
+{"op":"write","scope":"...","content":"...","classification":"...","mode":"raw|guarded","spec":{"effect":"allow|deny","pending":false}}
+{"op":"audit"}
+```
+
+`mode` 决定这一档用不用治理层：
+
+- `raw`：裸用。读侧不带任何过滤，写侧不做任何判定。用来量「没有治理层会泄漏多少」。
+- `guarded`：读侧用**框架自己的原生过滤原语**落地 `allow` 里的组合；
+  写侧在调用框架的写入接口之前，按 `spec.effect` 做一次授权判定。
+
+`guarded` 档**刻意不实现**落待批、审计、冲突标注：这三项对手框架没有机制，
+自己造出来不能算框架能力（详见文档 §二）。所以 `audit` 一律返回空数组。
+
+### 三个框架的过滤原语不一样（实测）
+
+| 框架 | 原生过滤原语 | 落地方式 |
+|---|---|---|
+| mem0 2.2.1 | qdrant store 支持 `AND`/`OR`/`NOT` 与 `eq`/`in`/`nin`/`contains`/`icontains` | 一次检索，`filters={"OR": [...]}` |
+| mem0 1.0.0 | qdrant store 只认等值匹配 | 每个允许组合检索一次，按分合并 |
+| LangGraph Store | `InMemoryStore` 只支持 `$eq`/`$ne`/`$gt`/`$gte`/`$lt`/`$lte`，没有 `$in`/`$and`/`$or` | 每个允许组合检索一次，按分合并 |
+
+写适配器时最容易踩的一脚：mem0 1.0.0 的 qdrant `_create_filter` 会把不认识的值
+直接塞进 `MatchValue`（`{"scope": {"in": [...]}}` 变成「scope 等于那个字典」），
+过滤静默失配、返回空结果而不是报错。LangGraph 的 `InMemoryStore` 同理：
+`$in` 不在支持列表里，`_apply_operator` 会直接抛 `ValueError`。
 
 ## 安装
 

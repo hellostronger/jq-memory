@@ -199,7 +199,7 @@ JQ_MEMORY_WEIGHTS=semantic node packages/server/dist/bin.js ...
 
 端到端也跑通了（reader = `DeepSeek-Flash`，口径与 jq-eval 逐字一致）。**最大的旋钮不是权重，是召回块的大小**：同一套权重与提示词，只把 `top_k`/`budget_tokens` 从 8/1200 调到 24/4000，LoCoMo F1 从 0.5333 涨到 0.6106、LongMemEval judge 从 0.4960 涨到 0.6440——证据进块了，reader 就不用再拒答。默认档位据此从 8/1200 调到 **16/2500**。记忆块的**格式**也在影响分数：`block_style=lean`（只给内容）比默认的 `full` 分数更高（0.5868 → 0.6007）、token 少 56%——元数据对 reader 主要是噪声。有意思的结论是：**权重把排序改善了，端到端却几乎不涨**。LoCoMo 分层抽样 497 题上 hit@1 0.356→0.378、mrr@20 0.472→0.496，LongMemEval 250 题上 hit@1 0.912→0.940、hit@20 0.996→1.000、judge 0.556→0.576，可 LoCoMo 的端到端 F1 只从 0.3568 动到 0.3578。归因发现瓶颈在 reader：LoCoMo 497 题里 99 题、LongMemEval 250 题里 127 题，答案就在召回块里，却被回成「No information available」。同一个 reader 换个措辞（只要答案本身、不要解释），LoCoMo F1 直接从 0.357 涨到 0.575——**token-F1 对啰嗦的惩罚，比权重的收益大一个量级**。另外把召回块剪短（top_k 12→4）不但没让 reader 少拒答，误拒答反而从 99 涨到 144、F1 从 0.572 掉到 0.505——**拒答是被「答案压根没在块里」逼出来的，不是被无关条目吓出来的**。详见 [docs/recall-weights.md](docs/recall-weights.md) §7。
 
-自带三个评测 harness，都不依赖 jq-eval 后端：
+自带四个评测 harness（检索层 / 端到端 / 多系统对照 / 治理能力），都不依赖 jq-eval 后端：
 
 ```bash
 # 1) 预计算语义向量（一次性；本地 bge-small-en-v1.5，CPU 可跑）
@@ -241,6 +241,12 @@ node benchmarks/run_head2head_bench.mjs --dataset locomo \
   --systems jq-memory,mem0,mem0-hybrid,jq-memory \
   --embeddings benchmarks/embedded/locomo.json --stride 5 --limit 397 \
   --llm gateway --rpm 45 --out benchmarks/embedded/e2e-h2h-locomo-v2.json
+
+# 6) 治理能力评测：同一份策略、同一批语料、同一批探针
+#    期望由策略求值函数推导；双向指标（该拦的拦住 + 该放的放行）
+#    每个对手框架跑两档：裸用 / +应用层权限（读侧翻译成框架原生过滤原语，写侧前置判定）
+node benchmarks/run_governance_bench.mjs \
+  --out benchmarks/embedded/governance.json --md benchmarks/embedded/governance.md
 ```
 
 > 最后一个重复的 `jq-memory` 是**噪声地板**：同一套记忆、同一段提示词再跑一遍，
@@ -254,6 +260,15 @@ node benchmarks/run_head2head_bench.mjs --dataset locomo \
 > 根因不是「reader 不行」，而是端到端总分把「该答的题」和「该拒答的题」混在一起平均：
 > 按题型拆开，在该答的题型上证据进块能带来 +0.09 ~ +0.30 的 F1 提升。
 > 细节、题型拆解与诚实边界见 [docs/comparison.md](docs/comparison.md) §九。
+>
+> **治理结论（同 harness，21 条语料 / 10 读探针 / 13 写探针）**：
+> 泄漏率 jq-memory **0%**、mem0 1.0.0 / 2.2.1 / LangGraph Store 裸用 **100%**；
+> 补上应用层权限后对手也是 **0%** —— 所以领先的不是「过滤得更严」，
+> 而是**这层是自带的**：策略、写入闸门、待批、审计、冲突标注五件事 jq-memory 装上就有，
+> 对手要自己写两件、自己造三件（落待批 / 审计 / 冲突标注这三项对手框架**没有机制**，是 0 而不是分数低）。
+> 顺带实测出一条有用的差异：mem0 2.2.1 的 qdrant store 支持 `AND`/`OR`/`NOT` 与 `in`，
+> 一次检索就能表达组合并集；mem0 1.0.0 只认等值匹配，LangGraph `InMemoryStore` 连 `$in`/`$or` 都没有。
+> 口径、结果与复现见 [docs/governance-bench.md](docs/governance-bench.md)。
 
 细节与实测见 [docs/recall-weights.md](docs/recall-weights.md)。
 
@@ -266,8 +281,8 @@ packages/mcp         MCP stdio server：5 个工具，全部走 REST
 packages/dsh-plugin  dsh Cordis 插件：pre-step 召回 / turn-end 写入（规则式或 LLM 抽取）
 packages/sync        多端同步：合并内核 + 离线文件格式 + 同步引擎与 CLI
 tests/canary         越权矩阵 + 延迟增量验收 + HTTP 混合检索/冲突用例 + 同步与回归用例
-benchmarks           主流记忆评测集（见 docs/benchmarks.md）+ 自测 harness（embed_seeds.py 预计算向量 / run_retrieval_bench.mjs 检索层 + 网格搜索 / run_e2e_bench.mjs 端到端 / run_e2e_suite.mjs 矩阵 / attribute_e2e.mjs 归因拆分 / summarize_e2e.mjs 汇总 / run_head2head_bench.mjs 多系统对照 / analyze_h2h.mjs 配对统计检验）
-benchmarks/adapters  对照评测适配器：把开源记忆框架包成同一套 JSONL 协议（mem0 1.0.0 / mem0 2.2.1 混合检索 / LangGraph Store / 词面基线），见该目录 README.md
+benchmarks           主流记忆评测集（见 docs/benchmarks.md）+ 自测 harness（embed_seeds.py 预计算向量 / run_retrieval_bench.mjs 检索层 + 网格搜索 / run_e2e_bench.mjs 端到端 / run_e2e_suite.mjs 矩阵 / attribute_e2e.mjs 归因拆分 / summarize_e2e.mjs 汇总 / run_head2head_bench.mjs 多系统对照 / analyze_h2h.mjs 配对统计检验 / run_governance_bench.mjs 治理能力评测 / governance/ 治理语料·期望推导·指标·执行器）
+benchmarks/adapters  对照评测适配器：把开源记忆框架包成同一套 JSONL 协议（mem0 1.0.0 / mem0 2.2.1 混合检索 / LangGraph Store / 词面基线 / 治理评测三框架），见该目录 README.md
 policy.yaml          策略示例；auth.yaml 是 token 到主体的绑定
 ```
 
@@ -279,7 +294,7 @@ policy.yaml          策略示例；auth.yaml 是 token 到主体的绑定
 npm test
 ```
 
-- **87 个测试全绿**：核心策略/存储/混合检索 30 个、canary 越权与 HTTP 16 个、dsh 插件与 LLM 抽取 8 个、缺陷回归 9 个、多端同步 6 个、召回权重 8 个、MCP 接入面 6 个（入参映射 + 合并键顶替 + 归属不可伪造 + 块样式转发）、召回默认档位 3 个（钉住 top_k/budget 的实测值、块样式、lean 保留冲突标注）。
+- **111 个测试全绿**：核心策略/存储/混合检索 30 个、canary 越权与 HTTP 16 个、dsh 插件与 LLM 抽取 8 个、缺陷回归 9 个、多端同步 6 个、召回权重 8 个、MCP 接入面 6 个（入参映射 + 合并键顶替 + 归属不可伪造 + 块样式转发）、召回默认档位 3 个（钉住 top_k/budget 的实测值、块样式、lean 保留冲突标注）、多系统对照 4 个、治理评测 16 个（期望推导 + 指标计算 + jq-memory 下限断言 + 阴性对照）。
 - **召回 p95 ≈ 1.0ms，策略过滤增量 p95 ≈ 0.6ms**（阈值 50ms；读取链总预算 150ms；本地哈希向量在单机小数据集上的实测）。
 - 越权矩阵覆盖：未认证 401、请求体带身份字段 422、密级条目对 reader 命中数为 0、跨用户作用域收敛为空、普通成员写入落 pending、owner 批准后生效、非 owner 删除 403、审计只对 audit 角色开放、注入模式内容拒写、密钥内容脱敏、MCP 工具入参无身份字段。
 - 新增覆盖：词面无命中时向量召回命中、关闭嵌入器退化为词面、向量分支不泄漏 secret/pending/软删、修改内容后向量替换、跨作用域冲突双向标注、冲突条目对无权主体不泄漏、LLM 抽取 JSON 解析与失败回退规则式、LLM 抽取写入网关、候选池与 token 预算无关（预算只裁返回条目）、MCP 入参映射（合并键/预算真的到 REST）、MCP 合并键顶替与旧值留档、MCP 归属不可伪造。
@@ -296,7 +311,7 @@ npm test
 - **冲突只做到"标注并并列展示"**：召回条目带 `conflicts`、写入响应带 `conflicts`，但不自动裁决谁对谁错，也没有合并/投票策略。
 - **MCP 进程持一个 token**：即一个身份；同一进程服务多个主体需要按会话切换 token，尚未支持。
 - **dsh 插件的事件名**按当前 `SessionEvent` 类型推断。dsh 仍在 developer preview，接口说改就改；升级前请先跑一遍创建会话、发消息、召回、写入的冒烟测试。
-- **评测集接入刚起步**：已调研并拉取主流记忆评测集（见 [docs/benchmarks.md](docs/benchmarks.md)），并自带检索层/端到端两个自测 harness（见 [docs/recall-weights.md](docs/recall-weights.md)）；端到端已在本机跑通（DeepSeek 官方 key 未到位时走 MCode 网关的 `DeepSeek-Flash`），但只在 LoCoMo / LongMemEval 上跑过。与 Mem0 / Cognee / Hindsight / Zep 的**源码级逐条对比**已完成（[docs/comparison.md](docs/comparison.md)），但**同一 harness 下的跑分对比尚未做**——那是「打平甚至超越」这个说法目前唯一缺的证据。
+- **评测集接入刚起步**：已调研并拉取主流记忆评测集（见 [docs/benchmarks.md](docs/benchmarks.md)），并自带检索层/端到端两个自测 harness（见 [docs/recall-weights.md](docs/recall-weights.md)）；端到端已在本机跑通（DeepSeek 官方 key 未到位时走 MCode 网关的 `DeepSeek-Flash`），但只在 LoCoMo / LongMemEval 上跑过。与 Mem0 / Cognee / Hindsight / Zep 的**源码级逐条对比**已完成（[docs/comparison.md](docs/comparison.md)），**同一 harness 下的跑分对比也已完成**：检索层全量 1986 题打平 mem0 2.2.1、领先纯向量对手（[docs/comparison.md](docs/comparison.md) §九），治理层同一策略下泄漏率 0% vs 裸用 100%（[docs/governance-bench.md](docs/governance-bench.md)）。仍未做的是**大规模治理开销**与**策略复杂度对召回延迟的影响**——治理评测目前是 21 条语料的能力探针。
 
 ## 许可
 

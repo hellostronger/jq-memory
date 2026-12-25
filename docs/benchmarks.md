@@ -333,3 +333,132 @@ curl -s -X POST $BASE/evaluations -H 'content-type: application/json' -d "{
 - `backend/app/api/v1/datasets.py`：`POST/GET /datasets/{id}/memory-seed`；导入时保留 `memory_seed` / `memory_scope` 到 `qa_metadata`。
 - `backend/app/services/metrics/memory_metrics.py`：`locomo_f1`、`memory_judge`（注册进 `METRIC_REGISTRY`）。
 - `frontend/src/pages/RAGSystems.tsx`：新增「jq-memory 记忆网关」类型与表单字段（答题 LLM、scope、top_k、budget_tokens、temperature、max_tokens）。
+## 9. jq-memory 自测链路（已落地）
+
+除了通过 jq-eval 跑端到端，仓库自带两个 harness，直接调核心层，不依赖 jq-eval 后端：
+
+| 脚本 | 层次 | 指标 | 需要 LLM |
+|---|---|---|---|
+| `benchmarks/run_retrieval_bench.mjs` | 检索层 | `hit_rate@k` / `recall@k` / `mrr@k`，并可对召回权重做粗→细网格搜索 | 否 |
+| `benchmarks/run_e2e_bench.mjs` | 端到端 | 召回 → 记忆块 → reader 作答 → 官方 `locomo_f1` / `memory_judge` | 是（DeepSeek 或本机 MCode 网关） |
+
+配套的 `benchmarks/embed_seeds.py` 用本地 `BAAI/bge-small-en-v1.5` 预计算语义向量（一次性的，CPU 可跑）。
+
+### 9.1 口径
+
+- 端到端的 reader 系统提示词、答题模板、`locomo_f1` 与 `memory_judge` 全部与 jq-eval 的 `backend/app/services/adapters/jq_memory_adapter.py`、`backend/app/services/metrics/memory_metrics.py` 对齐，两边分数可比。
+- 每段对话 / 每道题用独立 scope 隔离（`project:locomo-conv-XX`、`project:longmemeval-<question_id>`），避免跨题污染；LongMemEval 用 oracle 版（每题独立 haystack）。
+- 检索指标用 `entries[].source_event` 对齐 `target_chunk_ids`，与 jq-eval 的 `hit_rate_k` / `mrr_k` / `recall_k` 同一口径。
+- 权重只影响排序，不影响候选集；候选集由 SQL 里的权限与失效过滤决定。因此调参可以离线换权重重排，不必重跑检索（`--cache` 可以把候选落盘复用）。
+
+### 9.2 已知的口径陷阱
+
+**LoCoMo 的 `evidence` 标注指向的是「提问那一轮」，不是「答案那一轮」。** 例如 "When did Melanie paint a sunrise?" 的 evidence 是 `D1:12`（内容其实是 "You'd be a great counselor!"），真正包含答案的 `D1:14`（"I painted that lake sunrise last year!"）反而排在召回第 1 位。
+
+也就是说：检索是对的，是证据标注口径导致 `hit_rate` 被系统性低估。跨框架比较时必须写清「证据按哪一侧的口径算」，否则会把标注差异误读成检索能力差异。端到端的 `locomo_f1` 不受这个问题影响（它比的是答案文本），所以两个指标要一起看。
+
+### 9.3 怎么跑
+
+```bash
+# 1) 预计算语义向量
+python benchmarks/embed_seeds.py --dataset locomo --out benchmarks/embedded/locomo.json
+python benchmarks/embed_seeds.py --dataset longmemeval --out benchmarks/embedded/lme.json
+
+# 2) 检索层：基线 + 权重网格搜索
+node benchmarks/run_retrieval_bench.mjs --dataset locomo \
+  --embeddings benchmarks/embedded/locomo.json --grid
+
+# 3) 端到端（DeepSeek key 放 benchmarks/.env.local；没有 key 就走本机网关，见 9.4）
+node benchmarks/run_e2e_bench.mjs --dataset locomo \
+  --embeddings benchmarks/embedded/locomo.json --topk 12 --budget 1600
+```
+
+### 9.4 LLM 怎么接（三种后端）
+
+`run_e2e_bench.mjs` 用 `--llm` 选接入方式，默认 `auto`：有 `DEEPSEEK_API_KEY` 就走 DeepSeek，否则走本机 MCode 网关。
+
+| `--llm` | 协议 | 凭据 | 说明 |
+|---|---|---|---|
+| `deepseek` | OpenAI 兼容 `/chat/completions` | `benchmarks/.env.local` 的 `DEEPSEEK_API_KEY` | 有 DeepSeek 官方 key 时用这个 |
+| `gateway` | Anthropic Messages | MCode 已登录的 OAuth token（运行时读，不落盘、不打印） | 本机没有 DeepSeek key 时的默认路径，模型默认 `DeepSeek-Flash` |
+| `minimax` | Anthropic Messages | `config.yaml` 里 `custom_provider` 的 key | 备胎 |
+
+```bash
+# 有 DeepSeek key
+node benchmarks/run_e2e_bench.mjs --dataset locomo --llm deepseek \
+  --embeddings benchmarks/embedded/locomo.json
+
+# 本机 MCode 网关（不需要额外 key）
+node benchmarks/run_e2e_bench.mjs --dataset locomo --llm gateway \
+  --embeddings benchmarks/embedded/locomo.json
+```
+
+跑整个矩阵（数据集 × 权重 × 提示词风格 × 召回块档位 × 块样式），每个配置一个子进程：
+
+```bash
+node benchmarks/run_e2e_suite.mjs --group matrix   # 权重 x 提示词风格
+node benchmarks/run_e2e_suite.mjs --group size     # 召回块大小曲线
+node benchmarks/run_e2e_suite.mjs --group style    # 记忆块格式
+node benchmarks/run_e2e_suite.mjs --group lme      # LongMemEval
+node benchmarks/run_e2e_suite.mjs --only locomo-semantic-short-lean   # 单档
+
+node benchmarks/summarize_e2e.mjs   # 汇总成一张表
+```
+
+日志与逐题明细落在 `benchmarks/embedded/e2e-<配置名>.log` / `.json`。
+
+三个必知的工程细节：
+
+| 参数 | 为什么需要 |
+|---|---|
+| `--stride N` | 分层抽样。LoCoMo 的题按对话顺序排，`--limit` 只截到第一段对话；`--stride 4` 才跨 10 段对话均匀取样 |
+| `--rpm N` | 客户端限速。网关是账号级限流（429 / errorCode 1002），撞到就全局降速并暂停 15-30 秒重试；不限速的长跑批会被整批打断 |
+| `--resume` | 续跑。明细里已做过的题直接复用，中断后重跑不重复烧 token；单题失败只记 0 分，不拖垮整批 |
+
+`benchmarks/run_e2e_suite.mjs` 是矩阵驱动器（数据集 × 权重 × 提示词风格），它给每个子进程都带上这三个参数。
+
+### 9.5 提示词风格会显著影响 LoCoMo F1
+
+`--prompt-style` 两档：
+
+- `jqeval`（默认）：与 jq-eval 的 `jq_memory_adapter.py` 逐字一致，跨框架可比；
+- `short`：在默认提示词后追加一句「只输出答案本身：用最少的词，不要解释、不要复述记忆内容」。
+
+同一批 100 题（跨 10 段对话均匀抽样）、同一召回结果，只改这一句：
+
+| 提示词 | locomo_f1 |
+|---|---|
+| `jqeval` | 0.3944 |
+| `short` | 0.6280 |
+
+原因是官方 `locomo_f1` 是 token 级 P/R/F1，reader 多写一句解释 precision 就掉一截。标准答案是 `Transgender woman` 时，reader 答 `Caroline is transgender — she describes her art as expressing her trans experience...`，F1 只有 0.071；答 `Transgender woman` 才是 1.0。
+
+**报 LoCoMo 分数时必须写清 reader 提示词**，否则跨系统比较没有意义。检索层指标（hit/mrr）不受这一档影响——权重对比请看检索层。
+
+### 9.6 端到端矩阵实测
+
+reader 与 judge 都是 `DeepSeek-Flash`（本机 MCode 网关）；LoCoMo 分层抽样 497 题，LongMemEval 分层抽样 250 题 + 5 组合成干扰项；top_k=12、budget=1600。
+
+| 数据集 | 权重 | 提示词 | hit@1 | hit@5 | hit@10 | hit@20 | 端到端 |
+|---|---|---|---|---|---|---|---|
+| LoCoMo 497 题 | 默认 | jqeval | 0.356 | 0.616 | 0.706 | 0.779 | F1 0.3568 |
+| LoCoMo 497 题 | semantic | jqeval | 0.378 | 0.646 | 0.726 | 0.785 | F1 0.3578 |
+| LoCoMo 497 题 | 默认 | short | 0.356 | 0.616 | 0.706 | 0.779 | **F1 0.5746** |
+| LoCoMo 497 题 | semantic | short | 0.378 | 0.646 | 0.726 | 0.785 | F1 0.5723 |
+| LongMemEval 250 题 | 默认 | jqeval | 0.912 | 0.984 | 0.984 | 0.996 | judge 0.5560 |
+| LongMemEval 250 题 | semantic | jqeval | 0.940 | 0.988 | 0.988 | 1.000 | **judge 0.5760** |
+
+读法：
+
+- **权重把排序改善了**（hit@1 一致变好），但**端到端几乎不涨**——LoCoMo F1 0.3568→0.3578、LongMemEval judge 0.5560→0.5760。
+- **reader 提示词的影响大一个量级**：同一批题同一批召回，`short` 提示词把 LoCoMo F1 从 0.3568 拉到 0.5746。
+- **真正的瓶颈是 reader 的误拒答**：LongMemEval 上召回命中率 97.6%，judge 只有 55.6%，250 题里 127 题（50.8%）被回成「No information available」，而标准答案里没有一条是「没有这条信息」。
+
+归因脚本：`node benchmarks/attribute_e2e.mjs --dump benchmarks/embedded/e2e-<配置>.json`，
+会把每题拆成「证据进了 top-12 / 没进」与「正当拒答 / 误拒答」两组，分别给 F1 与 judge。
+
+**试过但不成立的一条**：把召回块剪短（top_k 12→4、budget 1600→800），本来想验证「无关条目太多让 reader 变怂」，
+结果误拒答不降反升（LoCoMo 99→144、LongMemEval 127→136），分数一起掉（LoCoMo F1 0.5723→0.5049、LME judge 0.5560→0.4960）。
+归因表显示原因：top_k=4 时证据进块的题从 358 掉到 291，reader 看不到答案才更想说「没有」。
+**拒答是被召回逼出来的，不是 reader 脾气怪。**
+

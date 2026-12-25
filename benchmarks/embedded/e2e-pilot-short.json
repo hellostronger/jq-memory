@@ -1,0 +1,848 @@
+{
+  "provider": {
+    "kind": "gateway",
+    "model": "DeepSeek-Flash",
+    "judgeModel": "DeepSeek-Flash"
+  },
+  "weights": {
+    "vector": 0.5,
+    "lexical": 0.25,
+    "decay": 0.15,
+    "importance": 0.1
+  },
+  "topK": 12,
+  "budget": 1600,
+  "datasets": {
+    "locomo": {
+      "n": 100,
+      "retrieval": {
+        "agg": {
+          "1": {
+            "hit": 38,
+            "recall": 33.7,
+            "mrr": 38,
+            "n": 100
+          },
+          "5": {
+            "hit": 64,
+            "recall": 56.349999999999994,
+            "mrr": 47.93333333333334,
+            "n": 100
+          },
+          "10": {
+            "hit": 72,
+            "recall": 65.93333333333334,
+            "mrr": 49.020238095238106,
+            "n": 100
+          }
+        },
+        "byType": {}
+      },
+      "f1": 0.6280009439622609,
+      "judge": null,
+      "tokens": 150096,
+      "items": [
+        {
+          "idx": 0,
+          "question": "When did Caroline go to the LGBTQ support group?",
+          "groundTruth": "7 May 2023",
+          "nEntries": 12,
+          "answer": "8 May 2023",
+          "f1": 0.6666666666666666
+        },
+        {
+          "idx": 1,
+          "question": "When did Melanie go to the museum?",
+          "groundTruth": "5 July 2023",
+          "nEntries": 12,
+          "answer": "July 5, 2023",
+          "f1": 1
+        },
+        {
+          "idx": 2,
+          "question": "How many times has Melanie gone to the beach in 2023?",
+          "groundTruth": "2",
+          "nEntries": 12,
+          "answer": "Once or twice a year.",
+          "f1": 0
+        },
+        {
+          "idx": 3,
+          "question": "What instruments does Melanie play?",
+          "groundTruth": "clarinet and violin",
+          "nEntries": 12,
+          "answer": "Clarinet and violin.",
+          "f1": 1
+        },
+        {
+          "idx": 4,
+          "question": "When did Melanie buy the figurines?",
+          "groundTruth": "21 October 2023",
+          "nEntries": 12,
+          "answer": "Yesterday (21 October 2023).",
+          "f1": 0.8571428571428571
+        },
+        {
+          "idx": 5,
+          "question": "What kind of place does Caroline want to create for people?",
+          "groundTruth": "a safe and inviting place for people to grow",
+          "nEntries": 12,
+          "answer": "A safe and loving home.",
+          "f1": 0.3333333333333333
+        },
+        {
+          "idx": 6,
+          "question": "Whose birthday did Melanie celebrate recently?",
+          "groundTruth": "Melanie's daughter",
+          "nEntries": 12,
+          "answer": "My daughter's.",
+          "f1": 0
+        },
+        {
+          "idx": 7,
+          "question": "What did the posters at the poetry reading say?",
+          "groundTruth": "\"Trans Lives Matter\"",
+          "nEntries": 12,
+          "answer": "The posters showed pride and strength.",
+          "f1": 0
+        },
+        {
+          "idx": 8,
+          "question": "What was grandpa's gift to Caroline?",
+          "groundTruth": "No information available",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 1
+        },
+        {
+          "idx": 9,
+          "question": "What activity did Melanie used to do with her dad?",
+          "groundTruth": "No information available",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 1
+        },
+        {
+          "idx": 10,
+          "question": "When Gina has lost her job at Door Dash?",
+          "groundTruth": "January, 2023",
+          "nEntries": 12,
+          "answer": "January 2023",
+          "f1": 1
+        },
+        {
+          "idx": 11,
+          "question": "When did Jon start reading \"The Lean Startup\"?",
+          "groundTruth": "May, 2023",
+          "nEntries": 12,
+          "answer": "27 May, 2023",
+          "f1": 0.8
+        },
+        {
+          "idx": 12,
+          "question": "What was Gina's favorite dancing memory?",
+          "groundTruth": "Winning first place at a regionals dance competition",
+          "nEntries": 12,
+          "answer": "Her team winning first place at a regionals at age fifteen.",
+          "f1": 0.588235294117647
+        },
+        {
+          "idx": 13,
+          "question": "What did Gina receive from a dance contest?",
+          "groundTruth": "a trophy",
+          "nEntries": 12,
+          "answer": "A trophy.",
+          "f1": 1
+        },
+        {
+          "idx": 14,
+          "question": "What offer does Gina make to Jon regarding social media?",
+          "groundTruth": "Helping with making content and managing his social media accounts.",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 0
+        },
+        {
+          "idx": 15,
+          "question": "What did Jon take a trip to Barcelona for?",
+          "groundTruth": "No information available",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 1
+        },
+        {
+          "idx": 16,
+          "question": "When did John get his degree?",
+          "groundTruth": "The week before 2 April 2023",
+          "nEntries": 12,
+          "answer": "Last week (as of 2 April, 2023).",
+          "f1": 0.6666666666666666
+        },
+        {
+          "idx": 17,
+          "question": "What music events has John attended?",
+          "groundTruth": "Live music event, violin concert",
+          "nEntries": 12,
+          "answer": "A live music event and a violin concert.",
+          "f1": 0.9090909090909091
+        },
+        {
+          "idx": 18,
+          "question": "When did John participate in a 5K charity run?",
+          "groundTruth": "first weekend of August 2023",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 0
+        },
+        {
+          "idx": 19,
+          "question": "Why did John decide to run for office again?",
+          "groundTruth": "saw the impact he could make in the community through politics",
+          "nEntries": 12,
+          "answer": "After his last run, he saw the impact he could make in the community through politics.",
+          "f1": 0.782608695652174
+        },
+        {
+          "idx": 20,
+          "question": "What did Maria do to feel closer to a community and her faith?",
+          "groundTruth": "joined a nearby church",
+          "nEntries": 12,
+          "answer": "Joined a nearby church and bought a cross necklace.",
+          "f1": 0.6
+        },
+        {
+          "idx": 21,
+          "question": "Why did Maria need to help her cousin find a new place to live?",
+          "groundTruth": "Her cousin had to leave and find a new place in a hurry.",
+          "nEntries": 12,
+          "answer": "Her cousin had to leave and find a new place in a hurry.",
+          "f1": 1
+        },
+        {
+          "idx": 22,
+          "question": "What does John believe is important for children regarding veterans?",
+          "groundTruth": "Teaching them to respect and appreciate those who served",
+          "nEntries": 12,
+          "answer": "Showing them how to respect and appreciate those who served our country.",
+          "f1": 0.761904761904762
+        },
+        {
+          "idx": 23,
+          "question": "What activity did Maria's colleague, Rob, invite her to?",
+          "groundTruth": "No information available",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 1
+        },
+        {
+          "idx": 24,
+          "question": "What was one of the biggest challenges Maria faced in her journey to becoming assistant manager?",
+          "groundTruth": "No information available",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 1
+        },
+        {
+          "idx": 25,
+          "question": "When did Nate win his first video game tournament?",
+          "groundTruth": "the week before 21Janury, 2022",
+          "nEntries": 12,
+          "answer": "The week before 21 January 2022.",
+          "f1": 0.6666666666666665
+        },
+        {
+          "idx": 26,
+          "question": "Which of Joanna's screenplay were rejected from production companies?",
+          "groundTruth": "first screenplay on drama and romance, third screenplay on loss identity and connection",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 0
+        },
+        {
+          "idx": 27,
+          "question": "How long did it take for Joanna to finish writing her book?",
+          "groundTruth": "four months",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 0
+        },
+        {
+          "idx": 28,
+          "question": "What video games does Nate play?",
+          "groundTruth": "Valorant, Counter Strike:Global Offensive,Xenoblade Chronicles, StreetFighter, Cyberpunk 2077",
+          "nEntries": 12,
+          "answer": "CS:GO、Street Fighter、Nintendo games",
+          "f1": 0
+        },
+        {
+          "idx": 29,
+          "question": "What are the skills that Nate has helped others learn?",
+          "groundTruth": "coconut milk ice cream recipe, reset high scores, tips to improve gaming skills",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 0
+        },
+        {
+          "idx": 30,
+          "question": "What did Joanna recently watch and recommend to Nate on February 7, 2022?",
+          "groundTruth": "\"Little Women\"",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 0
+        },
+        {
+          "idx": 31,
+          "question": "How does Nate describe the stuffed animal he got for Joanna?",
+          "groundTruth": "A stuffed animal to remind you of the good vibes",
+          "nEntries": 12,
+          "answer": "A stuffed animal to remind her of the good vibes.",
+          "f1": 0.875
+        },
+        {
+          "idx": 32,
+          "question": "How did Joanna feel when someone wrote her a letter after reading her blog post?",
+          "groundTruth": "Touched",
+          "nEntries": 12,
+          "answer": "Touched; awesome to realize her words had that power.",
+          "f1": 0.19999999999999998
+        },
+        {
+          "idx": 33,
+          "question": "What movie has Nate recently seen that blew his mind?",
+          "groundTruth": "\"Inception\"",
+          "nEntries": 12,
+          "answer": "Inception",
+          "f1": 1
+        },
+        {
+          "idx": 34,
+          "question": "What game is Nate currently playing and recommends to others on November 7, 2022?",
+          "groundTruth": "\"Xenoblade Chronicles\"",
+          "nEntries": 12,
+          "answer": "Xenoblade Chronicles",
+          "f1": 1
+        },
+        {
+          "idx": 35,
+          "question": "What game was the second tournament that Joanna won based on?",
+          "groundTruth": "No information available",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 1
+        },
+        {
+          "idx": 36,
+          "question": "Where did Nate go for a road trip for research?",
+          "groundTruth": "No information available",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 1
+        },
+        {
+          "idx": 37,
+          "question": "What does Nate do after receiving a rejection from a production company?",
+          "groundTruth": "No information available",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 1
+        },
+        {
+          "idx": 38,
+          "question": "Would Tim enjoy reading books by C. S. Lewis or John Greene?",
+          "groundTruth": "C. S.Lewis",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 0
+        },
+        {
+          "idx": 39,
+          "question": "When is Tim attending a book conference?",
+          "groundTruth": "September 2023",
+          "nEntries": 12,
+          "answer": "Next month (September 2023).",
+          "f1": 0.6666666666666666
+        },
+        {
+          "idx": 40,
+          "question": "What does John like about Lebron James?",
+          "groundTruth": "His heart, determination, skills, and leadership.",
+          "nEntries": 12,
+          "answer": "His skills and leadership.",
+          "f1": 0.8
+        },
+        {
+          "idx": 41,
+          "question": "When did John organize a basketball camp for kids?",
+          "groundTruth": "summer 2023",
+          "nEntries": 12,
+          "answer": "Last summer (2023).",
+          "f1": 0.8
+        },
+        {
+          "idx": 42,
+          "question": "What kind of articles has Tim been writing about for the online magazine?",
+          "groundTruth": "different fantasy novels, characters, themes, and book recommendations",
+          "nEntries": 12,
+          "answer": "Fantasy novels.",
+          "f1": 0.4
+        },
+        {
+          "idx": 43,
+          "question": "What kind of soup did John make recently?",
+          "groundTruth": "tasty soup with sage",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 0
+        },
+        {
+          "idx": 44,
+          "question": "What genre is the novel that Tim is writing?",
+          "groundTruth": "Fantasy",
+          "nEntries": 12,
+          "answer": "Fantasy",
+          "f1": 1
+        },
+        {
+          "idx": 45,
+          "question": "What is John trying out to improve his strength and flexibility after recovery from ankle injury?",
+          "groundTruth": "yoga",
+          "nEntries": 12,
+          "answer": "Yoga",
+          "f1": 1
+        },
+        {
+          "idx": 46,
+          "question": "Which language is Tim learning?",
+          "groundTruth": "German",
+          "nEntries": 12,
+          "answer": "German",
+          "f1": 1
+        },
+        {
+          "idx": 47,
+          "question": "What did Tim celebrate at a restaurant with teammates?",
+          "groundTruth": "No information available",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 1
+        },
+        {
+          "idx": 48,
+          "question": "Where are John and his teammates planning to avoid on a team trip?",
+          "groundTruth": "No information available",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 1
+        },
+        {
+          "idx": 49,
+          "question": "What did John recently start learning in addition to being part of a travel club and working on studies?",
+          "groundTruth": "No information available",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 1
+        },
+        {
+          "idx": 50,
+          "question": "When did Andrew start his new job as a financial analyst?",
+          "groundTruth": "The week before March 27, 2023",
+          "nEntries": 12,
+          "answer": "The week before 27 March 2023.",
+          "f1": 1
+        },
+        {
+          "idx": 51,
+          "question": "What are the classes that Audrey took for her dogs to?",
+          "groundTruth": "Positive reinforcement training class for bonding, dog training course, agility class",
+          "nEntries": 12,
+          "answer": "Dog training course, agility classes, and a dog grooming course.",
+          "f1": 0.39999999999999997
+        },
+        {
+          "idx": 52,
+          "question": "What are the breeds of Audrey's dogs?",
+          "groundTruth": "Mongrel mixed with Lab for Pepper and Panda. Mongrel mixed with Chihuahua for Precious and Pixie.",
+          "nEntries": 12,
+          "answer": "All mutts: two Jack Russell mixes and two Chihuahua mixes.",
+          "f1": 0.15384615384615385
+        },
+        {
+          "idx": 53,
+          "question": "Which specific type of bird mesmerizes Andrew?",
+          "groundTruth": "Eagles",
+          "nEntries": 12,
+          "answer": "Eagles",
+          "f1": 1
+        },
+        {
+          "idx": 54,
+          "question": "What did Andrew and his GF do on the Monday before July 24, 2023?",
+          "groundTruth": "volunteered at a pet shelter",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 0
+        },
+        {
+          "idx": 55,
+          "question": "What type of jewelry does Audrey make?",
+          "groundTruth": "Jewelry made from recycled objects",
+          "nEntries": 12,
+          "answer": "Recycled jewelry made from bottle caps, buttons, and broken jewelry.",
+          "f1": 0.5333333333333333
+        },
+        {
+          "idx": 56,
+          "question": "What is Andrew planning to do with Scout, Toby, and Buddy?",
+          "groundTruth": "Take them to a nearby park",
+          "nEntries": 12,
+          "answer": "Take them to a nearby park.",
+          "f1": 1
+        },
+        {
+          "idx": 57,
+          "question": "How does Andrew describe the new beds for his dogs?",
+          "groundTruth": "No information available",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 1
+        },
+        {
+          "idx": 58,
+          "question": "Do both James and John have pets?",
+          "groundTruth": "No",
+          "nEntries": 12,
+          "answer": "No, only James has pets; John doesn't have pets yet.",
+          "f1": 0.18181818181818182
+        },
+        {
+          "idx": 59,
+          "question": "When will John start his new job?",
+          "groundTruth": "In July, 2022",
+          "nEntries": 12,
+          "answer": "Next month.",
+          "f1": 0
+        },
+        {
+          "idx": 60,
+          "question": "When did John plan his next meeting with his siblings?",
+          "groundTruth": "In September, 2022",
+          "nEntries": 12,
+          "answer": "Next month, as of 21 August 2022.",
+          "f1": 0.2
+        },
+        {
+          "idx": 61,
+          "question": "When did James, his family and his dogs start on a road trip together?",
+          "groundTruth": "November 4, 2022",
+          "nEntries": 12,
+          "answer": "Yesterday, 4 November 2022.",
+          "f1": 0.8571428571428571
+        },
+        {
+          "idx": 62,
+          "question": "What impresses John about Japan?",
+          "groundTruth": "Technologically advanced megacities and tasty street food",
+          "nEntries": 12,
+          "answer": "The megacities, technological advancement, huge screens on buildings, and street food.",
+          "f1": 0.47058823529411764
+        },
+        {
+          "idx": 63,
+          "question": "What new hobby did James become interested in on 9 July, 2022?",
+          "groundTruth": "Extreme sports",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 0
+        },
+        {
+          "idx": 64,
+          "question": "What did James learn to make in the cooking class besides omelette and meringue?",
+          "groundTruth": "Dough",
+          "nEntries": 12,
+          "answer": "Dough.",
+          "f1": 1
+        },
+        {
+          "idx": 65,
+          "question": "What decision did James and Samantha make on 31 October, 2022?",
+          "groundTruth": "To move in together",
+          "nEntries": 12,
+          "answer": "They decided to move in together.",
+          "f1": 0.8
+        },
+        {
+          "idx": 66,
+          "question": "What new hobby did John become interested in on 9 July, 2022?",
+          "groundTruth": "No information available",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 1
+        },
+        {
+          "idx": 67,
+          "question": "What was the purpose of the gaming tournament organized by James on 31 October, 2022?",
+          "groundTruth": "No information available",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 1
+        },
+        {
+          "idx": 68,
+          "question": "What places give Deborah peace?",
+          "groundTruth": "sitting in a spot by the window in her Mom's house, sitting by the beach, Bali, forest trail in a nearby park",
+          "nEntries": 12,
+          "answer": "Nature, a spot by the water near her mom's old house, and her home with Max.",
+          "f1": 0.31250000000000006
+        },
+        {
+          "idx": 69,
+          "question": "How long have Jolene and her partner been together?",
+          "groundTruth": "for three years",
+          "nEntries": 12,
+          "answer": "Three years.",
+          "f1": 0.8
+        },
+        {
+          "idx": 70,
+          "question": "When did Jolene adopt her snake Susie?",
+          "groundTruth": "in 2021",
+          "nEntries": 12,
+          "answer": "Two years ago, when she was feeling lonely and wanted company.",
+          "f1": 0
+        },
+        {
+          "idx": 71,
+          "question": "Did Jolene teach herself how to play the console?",
+          "groundTruth": "yes",
+          "nEntries": 12,
+          "answer": "Yes, she taught herself.",
+          "f1": 0.4
+        },
+        {
+          "idx": 72,
+          "question": "What projects is Jolene planning for next year?",
+          "groundTruth": "developing renewable energy finding ways to supply clean water to those with limited access",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 0
+        },
+        {
+          "idx": 73,
+          "question": "Why did Deborah spend time in the garden?",
+          "groundTruth": "to find comfort after losing a friend",
+          "nEntries": 12,
+          "answer": "To find comfort after losing a friend.",
+          "f1": 1
+        },
+        {
+          "idx": 74,
+          "question": "What is Jolene currently doing in June 2023?",
+          "groundTruth": "interning at a well-known engineering firm",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 0
+        },
+        {
+          "idx": 75,
+          "question": "What did Deborah and her mom chat about at their special bench in the park?",
+          "groundTruth": "dreams and life",
+          "nEntries": 12,
+          "answer": "Dreams and life.",
+          "f1": 1
+        },
+        {
+          "idx": 76,
+          "question": "What course did Jolene sign up for on 6 September 2023?",
+          "groundTruth": "meditation",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 0
+        },
+        {
+          "idx": 77,
+          "question": "Where did Deborah get her dogs?",
+          "groundTruth": "No information available",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 1
+        },
+        {
+          "idx": 78,
+          "question": "What made being part of the running group easy for Jolene to stay motivated?",
+          "groundTruth": "No information available",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 1
+        },
+        {
+          "idx": 79,
+          "question": "What did Jolene do with their mom's old friends?",
+          "groundTruth": "No information available",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 1
+        },
+        {
+          "idx": 80,
+          "question": "What is Evan's favorite food?",
+          "groundTruth": "Ginger snaps",
+          "nEntries": 12,
+          "answer": "Ginger snaps.",
+          "f1": 1
+        },
+        {
+          "idx": 81,
+          "question": "What accidents has Evan's son faced lately?",
+          "groundTruth": "injured at a soccer game, fell off his bike",
+          "nEntries": 12,
+          "answer": "Soccer ankle injury; fell off his bike.",
+          "f1": 0.6666666666666666
+        },
+        {
+          "idx": 82,
+          "question": "What personal health incidents does Evan face in 2023?",
+          "groundTruth": "heart palpitations, twisted ankle, twisted ankle",
+          "nEntries": 12,
+          "answer": "Evan had a health scare in November 2023 and went to the hospital; a suspicious finding during a check-up turned out to be a misunderstanding.",
+          "f1": 0
+        },
+        {
+          "idx": 83,
+          "question": "When did Evan's son fall off his bike?",
+          "groundTruth": "Thursday before December 17, 2023.",
+          "nEntries": 12,
+          "answer": "Last Tuesday (17 December 2023).",
+          "f1": 0.6
+        },
+        {
+          "idx": 84,
+          "question": "What kind of water does Evan suggest Sam try as an alternative to soda?",
+          "groundTruth": "Flavored seltzer water",
+          "nEntries": 12,
+          "answer": "Flavored seltzer water.",
+          "f1": 1
+        },
+        {
+          "idx": 85,
+          "question": "What did Evan recommend Sam acquire to get started with painting?",
+          "groundTruth": "Acrylic paints, brushes, canvas/paper, palette",
+          "nEntries": 12,
+          "answer": "Acrylic paints, brushes, a canvas/paper, and a palette to mix colors.",
+          "f1": 0.7142857142857143
+        },
+        {
+          "idx": 86,
+          "question": "What family event is Evan planning for next summer?",
+          "groundTruth": "big family reunion",
+          "nEntries": 12,
+          "answer": "A big family reunion.",
+          "f1": 1
+        },
+        {
+          "idx": 87,
+          "question": "Why did Evan apologize to his partner?",
+          "groundTruth": "for a drunken night",
+          "nEntries": 12,
+          "answer": "For that drunken night.",
+          "f1": 0.8571428571428571
+        },
+        {
+          "idx": 88,
+          "question": "What activity does Sam do to keep himself busy while healing his knee?",
+          "groundTruth": "No information available",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 1
+        },
+        {
+          "idx": 89,
+          "question": "What activity hindered Evan's stress and flexibility?",
+          "groundTruth": "No information available",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 1
+        },
+        {
+          "idx": 90,
+          "question": "How many times has Calvin had to deal with insurance paperwork?",
+          "groundTruth": "two times",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 0
+        },
+        {
+          "idx": 91,
+          "question": "When did Dave have a great jam session with his band?",
+          "groundTruth": "September 14, 2023",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 0
+        },
+        {
+          "idx": 92,
+          "question": "Which events in Dave's life inspired him to take up auto engineering?",
+          "groundTruth": "attending a car show with Dad, working on an old car in a neighbor's garage when he was young, spent a summer restoring an old car with Dad",
+          "nEntries": 12,
+          "answer": "- 10岁时父亲带他参加第一场车展，他被震撼并迷上汽车\n- 10岁起对机器运作着迷，在邻居车库发现旧车并请求修理，从此爱上汽车工程",
+          "f1": 0
+        },
+        {
+          "idx": 93,
+          "question": "What was the necklace Calvin received meant to remind him of?",
+          "groundTruth": "why he keeps hustling as a musician",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 0
+        },
+        {
+          "idx": 94,
+          "question": "How did the audience in Tokyo react when Calvin sang one of his songs?",
+          "groundTruth": "Everyone was so into it and sang along",
+          "nEntries": 12,
+          "answer": "Everyone was into it and sang along.",
+          "f1": 0.9333333333333333
+        },
+        {
+          "idx": 95,
+          "question": "What do Calvin and Dave use to reach their goals?",
+          "groundTruth": "Hard work and determination",
+          "nEntries": 12,
+          "answer": "Hard work and determination.",
+          "f1": 1
+        },
+        {
+          "idx": 96,
+          "question": "How did Calvin feel about performing with someone he admires?",
+          "groundTruth": "Unreal, like a dream come true",
+          "nEntries": 12,
+          "answer": "It was unreal—a dream come true.",
+          "f1": 0.5454545454545454
+        },
+        {
+          "idx": 97,
+          "question": "Which DJ was Dave's favorite at the music festival in April 2023?",
+          "groundTruth": "No information available",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 1
+        },
+        {
+          "idx": 98,
+          "question": "What emotion does Calvin mention feeling when he sees the relief of someone whose car he fixed?",
+          "groundTruth": "No information available",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 1
+        },
+        {
+          "idx": 99,
+          "question": "What kind of impact does Dave's blog on vegan recipes have on people?",
+          "groundTruth": "No information available",
+          "nEntries": 12,
+          "answer": "No information available",
+          "f1": 1
+        }
+      ]
+    }
+  }
+}

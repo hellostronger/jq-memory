@@ -1,0 +1,2291 @@
+{
+  "provider": {
+    "kind": "gateway",
+    "model": "DeepSeek-Flash",
+    "judgeModel": "DeepSeek-Flash"
+  },
+  "weights": {
+    "vector": 0.5,
+    "lexical": 0.25,
+    "decay": 0.15,
+    "importance": 0.1
+  },
+  "topK": 4,
+  "budget": 800,
+  "promptStyle": "jqeval",
+  "stride": 2,
+  "limit": 0,
+  "datasets": {
+    "longmemeval": {
+      "n": 250,
+      "retrieval": {
+        "agg": {
+          "1": {
+            "hit": 233,
+            "recall": 146.38333333333335,
+            "mrr": 233,
+            "n": 250
+          }
+        },
+        "byType": {}
+      },
+      "f1": 0.13879494519779573,
+      "judge": 0.496,
+      "tokens": 233392,
+      "readerFail": 0,
+      "judgeError": 0,
+      "items": [
+        {
+          "idx": 0,
+          "question": "What was the first issue I had with my new car after its first service?",
+          "groundTruth": "GPS system not functioning correctly",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 1,
+          "question": "Which vehicle did I take care of first in February, the bike or the car?",
+          "groundTruth": "bike",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 2,
+          "question": "How many days before the team meeting I was preparing for did I attend the workshop on 'Effective Communication in the Workplace'?",
+          "groundTruth": "7 days. 8 days (including the last day) is also acceptable.",
+          "nEntries": 4,
+          "answer": "7 days. The workshop was on January 10th, and the team meeting was on January 17th.",
+          "f1": 0.16666666666666666,
+          "verdict": 1
+        },
+        {
+          "idx": 3,
+          "question": "How many days did it take for me to find a house I loved after starting to work with Rachel?",
+          "groundTruth": "14 days. 15 days (including the last day) is also acceptable.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 4,
+          "question": "How many days had passed between the Hindu festival of Holi and the Sunday mass at St. Mary's Church?",
+          "groundTruth": "21 days. 22 days (including the last day) is also acceptable.",
+          "nEntries": 1,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 5,
+          "question": "Which pair of shoes did I clean last month?",
+          "groundTruth": "white Adidas sneakers",
+          "nEntries": 4,
+          "answer": "You cleaned your white Adidas sneakers last month.",
+          "f1": 0.5454545454545454,
+          "verdict": 1
+        },
+        {
+          "idx": 6,
+          "question": "How many days had passed between the 'Walk for Hunger' event and the 'Coastal Cleanup' event?",
+          "groundTruth": "14 days. 8 days (including the last day) is also acceptable.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 7,
+          "question": "Which task did I complete first, fixing the fence or trimming the goats' hooves?",
+          "groundTruth": "Fixing the fence",
+          "nEntries": 1,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 8,
+          "question": "How long have I been working before I started my current job at NovaTech?",
+          "groundTruth": "4 years and 9 months",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 9,
+          "question": "Which device did I set up first, the smart thermostat or the mesh network system?",
+          "groundTruth": "Smart thermostat",
+          "nEntries": 4,
+          "answer": "根据记忆，你提到智能恒温器是“一个月前”设置的（在 2023/05/24 的对话中），而升级 mesh 网络路由器是“最近”的事。因此，**智能恒温器先设置**。",
+          "f1": 0,
+          "verdict": 1
+        },
+        {
+          "idx": 10,
+          "question": "How long did I take to finish 'The Seven Husbands of Evelyn Hugo' and 'The Nightingale' combined?",
+          "groundTruth": "5.5 weeks",
+          "nEntries": 3,
+          "answer": "You said \"The Seven Husbands of Evelyn Hugo\" took you two and a half weeks to finish. There is no information in the memory about how long \"The Nightingale\" took you to finish, so the combined total cannot be determined.",
+          "f1": 0.05405405405405405,
+          "verdict": 0
+        },
+        {
+          "idx": 11,
+          "question": "How many days before I bought the iPhone 13 Pro did I attend the Holiday Market?",
+          "groundTruth": "7 days. 8 days (including the last day) is also acceptable.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 12,
+          "question": "How long had I been a member of 'Book Lovers Unite' when I attended the meetup?",
+          "groundTruth": "Two weeks",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 13,
+          "question": "What time do I wake up on Tuesdays and Thursdays?",
+          "groundTruth": "6:45 AM",
+          "nEntries": 4,
+          "answer": "No information available. 记忆中提到你最近开始早上7:00起床（此前通常8:30），以及周二和周四会提前15分钟起床冥想和做瑜伽，但没有明确说明周二和周四的具体起床时间。",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 14,
+          "question": "Which event happened first, the road trip to the coast or the arrival of the new prime lens?",
+          "groundTruth": "The arrival of the new prime lens",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 15,
+          "question": "How long had I been bird watching when I attended the bird watching workshop?",
+          "groundTruth": "Two months",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 16,
+          "question": "Which device did I set up first, the smart thermostat or the new router?",
+          "groundTruth": "new router",
+          "nEntries": 3,
+          "answer": "You set up the new router first (January 15th), before the smart thermostat (February 10th).",
+          "f1": 0.2666666666666667,
+          "verdict": 1
+        },
+        {
+          "idx": 17,
+          "question": "How old was I when I moved to the United States?",
+          "groundTruth": "27",
+          "nEntries": 3,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 18,
+          "question": "How many days before my best friend's birthday party did I order her gift?",
+          "groundTruth": "7 days. 8 days (including the last day) is also acceptable.",
+          "nEntries": 4,
+          "answer": "You ordered the customized photo album on April 15th, and your best friend's birthday party was on April 22nd — so you ordered it **7 days before** the party.",
+          "f1": 0.10810810810810811,
+          "verdict": 1
+        },
+        {
+          "idx": 19,
+          "question": "How long did I use my new binoculars before I saw the American goldfinches returning to the area?",
+          "groundTruth": "Two weeks",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 20,
+          "question": "How many weeks have I been accepted into the exchange program when I started attending the pre-departure orientation sessions?",
+          "groundTruth": "one week",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 21,
+          "question": "How long had I been taking guitar lessons when I bought the new guitar amp?",
+          "groundTruth": "Four weeks",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 22,
+          "question": "How many months before my anniversary did Rachel get engaged?",
+          "groundTruth": "2",
+          "nEntries": 4,
+          "answer": "Rachel got engaged on May 15th, and your anniversary is July 22nd — about 2 months before.",
+          "f1": 0.1111111111111111,
+          "verdict": 1
+        },
+        {
+          "idx": 23,
+          "question": "Who did I meet first, the woman selling jam at the farmer's market or the tourist from Australia?",
+          "groundTruth": "the woman selling jam at the farmer's market",
+          "nEntries": 4,
+          "answer": "根据记忆，你是在2023年5月28日提到“两周前的周六早上”在农贸市场遇到果酱制作者，也就是大约2023年5月13日；而澳大利亚游客是在“上周四”遇到的，即2023年5月25日。因此，你先遇到的是农贸市场的果酱制作者。",
+          "f1": 0,
+          "verdict": 1
+        },
+        {
+          "idx": 24,
+          "question": "Which gift did I buy first, the necklace for my sister or the photo album for my mom?",
+          "groundTruth": "the photo album for my mom",
+          "nEntries": 4,
+          "answer": "Based on the memory, you bought the necklace for your sister first. You mentioned getting the Tiffany's necklace \"last weekend\" while planning your sister's birthday dinner, and the customized photo album for your mom was discussed afterward in the same conversation.",
+          "f1": 0.19512195121951217,
+          "verdict": 0
+        },
+        {
+          "idx": 25,
+          "question": "Which event happened first, my attendance at a cultural festival or the start of my Spanish classes?",
+          "groundTruth": "Spanish classes",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 26,
+          "question": "Who became a parent first, Rachel or Alex?",
+          "groundTruth": "Alex",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 27,
+          "question": "Which task did I complete first, fixing the fence or purchasing three cows from Peter?",
+          "groundTruth": "The information provided is not enough. You mentioned fixing the fence but did not mention purchasing cows from Peter.",
+          "nEntries": 1,
+          "answer": "No information available.",
+          "f1": 0.1,
+          "verdict": 1
+        },
+        {
+          "idx": 28,
+          "question": "When did I book the Airbnb in Sacramento?",
+          "groundTruth": "The information provided is not enough. You only mentioned booking Airbnb in San Francisco.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0.125,
+          "verdict": 1
+        },
+        {
+          "idx": 29,
+          "question": "Which project did I start first, the Ferrari model or the Porsche 991 Turbo S model?",
+          "groundTruth": "The information provided is not enough. You did not mention starting the Porsche 991 Turbo S model.",
+          "nEntries": 3,
+          "answer": "No information available.",
+          "f1": 0.1111111111111111,
+          "verdict": 1
+        },
+        {
+          "idx": 30,
+          "question": "How many items of clothing do I need to pick up or return from a store?",
+          "groundTruth": "3",
+          "nEntries": 3,
+          "answer": "根据记忆，你提到在 Zara 换了一双靴子（2/5 购买），还需要去取新的那一双。记忆中没有提到其他需要取回或退回的衣物，因此目前只有 **1 件**（那双靴子）。",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 31,
+          "question": "How many model kits have I worked on or bought?",
+          "groundTruth": "I have worked on or bought five model kits. The scales of the models are: Revell F-15 Eagle (scale not mentioned), Tamiya 1/48 scale Spitfire Mk.V, 1/16 scale German Tiger I tank, 1/72 scale B-29 bomber, and 1/24 scale '69 Camaro.",
+          "nEntries": 4,
+          "answer": "Based on the memories, you've mentioned 4 model kits:\n\n1. Revell F-15 Eagle (finished)\n2. Tamiya 1/48 Spitfire Mk.V (finished)\n3. 1/72 B-29 bomber (newly bought)\n4. 1/24 '69 Camaro (newly bought)",
+          "f1": 0.5142857142857143,
+          "verdict": 0
+        },
+        {
+          "idx": 32,
+          "question": "How many weeks did it take me to watch all the Marvel Cinematic Universe movies and the main Star Wars films?",
+          "groundTruth": "3.5 weeks",
+          "nEntries": 4,
+          "answer": "根据记忆，你用了大约两周（about two weeks）看完所有 22 部 MCU 电影。记忆中没有提到观看主要 Star Wars 电影所用的时间，因此无法给出两者合计的周数。",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 33,
+          "question": "How much total money have I spent on bike-related expenses since the start of the year?",
+          "groundTruth": "$185",
+          "nEntries": 3,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 34,
+          "question": "How many different doctors did I visit?",
+          "groundTruth": "I visited three different doctors: a primary care physician, an ENT specialist, and a dermatologist.",
+          "nEntries": 4,
+          "answer": "记忆中提到三位医生：Dr. Patel、primary care physician（初级保健医生）和 Dr. Lee。但记忆只显示你计划与 Dr. Patel 和初级保健医生预约随访，并提到曾与 Dr. Lee 进行活检随访，并未明确说明你实际就诊过多少位不同的医生。因此无法确定具体数量。",
+          "f1": 0.08333333333333333,
+          "verdict": 0
+        },
+        {
+          "idx": 35,
+          "question": "How many different types of citrus fruits have I used in my cocktail recipes?",
+          "groundTruth": "3",
+          "nEntries": 3,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 36,
+          "question": "How many days did I take social media breaks in total?",
+          "groundTruth": "17 days",
+          "nEntries": 3,
+          "answer": "No information available. The memories mention a week-long break from social media in mid-January, but do not state a total number of days across all breaks.",
+          "f1": 0.08,
+          "verdict": 0
+        },
+        {
+          "idx": 37,
+          "question": "What is the total amount I spent on luxury items in the past few months?",
+          "groundTruth": "$2,500",
+          "nEntries": 4,
+          "answer": "No information available. 记忆中提到你最近买了一件 $800 的奢侈晚礼服，但没有提供过去几个月奢侈品消费的完整记录或总额。",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 38,
+          "question": "How many weddings have I attended in this year?",
+          "groundTruth": "I attended three weddings. The couples were Rachel and Mike, Emily and Sarah, and Jen and Tom.",
+          "nEntries": 2,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 39,
+          "question": "How many pieces of furniture did I buy, assemble, sell, or fix in the past few months?",
+          "groundTruth": "4",
+          "nEntries": 3,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 40,
+          "question": "How many different museums or galleries did I visit in the month of February?",
+          "groundTruth": "2",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 41,
+          "question": "How many properties did I view before making an offer on the townhouse in the Brookside neighborhood?",
+          "groundTruth": "I viewed four properties before making an offer on the townhouse in the Brookside neighborhood. The reasons I didn't make an offer on them were: the kitchen of the bungalow needed serious renovation, the property in Cedar Creek was out of my budget, the noise from the highway was a deal-breaker for the 1-bedroom condo, and my offer on the 2-bedroom condo was rejected due to a higher bid.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 42,
+          "question": "How many hours of jogging and yoga did I do last week?",
+          "groundTruth": "0.5 hours",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 43,
+          "question": "Which grocery store did I spend the most money at in the past month?",
+          "groundTruth": "Thrive Market",
+          "nEntries": 4,
+          "answer": "根据记忆，过去一个月中花费最多的是 Walmart，约 $120（2023/05/23 提到上周六在 Walmart 花了约 $120）。Trader Joe's 那次是约 $80（两人合计）。",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 44,
+          "question": "How many different art-related events did I attend in the past month?",
+          "groundTruth": "4",
+          "nEntries": 3,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 45,
+          "question": "How many doctor's appointments did I go to in March?",
+          "groundTruth": "2",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 46,
+          "question": "How many health-related devices do I use in a day?",
+          "groundTruth": "4",
+          "nEntries": 3,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 47,
+          "question": "How many fitness classes do I attend in a typical week?",
+          "groundTruth": "5",
+          "nEntries": 3,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 48,
+          "question": "How many pieces of jewelry did I acquire in the last two months?",
+          "groundTruth": "3",
+          "nEntries": 4,
+          "answer": "根据记忆，你提到过两件新获得的珠宝：一条银色小吊坠项链（上个月15日获得）和一对祖母绿耳环（上周末在跳蚤市场买的）。因此，过去两个月内你获得了 **2 件**珠宝。",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 49,
+          "question": "How many projects have I been working on simultaneously, excluding my thesis?",
+          "groundTruth": "2",
+          "nEntries": 4,
+          "answer": "Based on the memory, you mentioned having separate Trello boards for your thesis, Data Mining project, and Database Systems project. Excluding your thesis, that's **2 projects** (Data Mining and Database Systems).",
+          "f1": 0.06451612903225806,
+          "verdict": 1
+        },
+        {
+          "idx": 50,
+          "question": "How many bikes did I service or plan to service in March?",
+          "groundTruth": "2",
+          "nEntries": 4,
+          "answer": "根据记忆，你在3月清洁并润滑了公路车的链条（一处提到3月2日，另一处提到3月22日），涉及的是同一辆公路车。记忆中没有提到你维修或计划维修其他自行车，因此是 **1 辆**。",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 51,
+          "question": "How many days did I spend participating in faith-related activities in December?",
+          "groundTruth": "3 days.",
+          "nEntries": 3,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 52,
+          "question": "How many times did I ride rollercoasters across all the events I attended from July to October?",
+          "groundTruth": "10 times",
+          "nEntries": 4,
+          "answer": "From the memories:\n\n- July (SeaWorld San Diego): rode Mako, Kraken, and Manta — 3 rides\n- September 24th (Disneyland): rode Space Mountain: Ghost Galaxy 3 times — 3 rides\n- October 15th (Universal Studios Hollywood): rode Revenge of the Mummy 3 times in a row — 3 rides\n\nTotal: **9 rollercoaster rides** across those events.",
+          "f1": 0.038461538461538464,
+          "verdict": 0
+        },
+        {
+          "idx": 53,
+          "question": "How many days did I spend in total traveling in Hawaii and in New York City?",
+          "groundTruth": "15 days",
+          "nEntries": 1,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 54,
+          "question": "How many rare items do I have in total?",
+          "groundTruth": "99",
+          "nEntries": 4,
+          "answer": "根据记忆，你提到有 57 张稀有唱片（rare records），但没有提到其他稀有物品的具体数量，因此无法确定稀有物品的总数。",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 55,
+          "question": "How many magazine subscriptions do I currently have?",
+          "groundTruth": "2",
+          "nEntries": 2,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 56,
+          "question": "How many music albums or EPs have I purchased or downloaded?",
+          "groundTruth": "3",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 57,
+          "question": "How many total pieces of writing have I completed since I started writing again three weeks ago, including short stories, poems, and pieces for the writing challenge?",
+          "groundTruth": "23",
+          "nEntries": 2,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 58,
+          "question": "How many times did I bake egg tarts in the past two weeks?",
+          "groundTruth": "The information provided is not enough. You did not mention baking egg tarts.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0.13333333333333333,
+          "verdict": 1
+        },
+        {
+          "idx": 59,
+          "question": "How many fish are there in my 30-gallon tank?",
+          "groundTruth": "The information provided is not enough. You did not mention that you have a 30-gallon tank.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0.11764705882352941,
+          "verdict": 1
+        },
+        {
+          "idx": 60,
+          "question": "How many days did I spend in total traveling in Hawaii and in Seattle?",
+          "groundTruth": "The information provided is not enough. You mentioned traveling for 10 days in Hawaii but did not mention abything about the trip to Seattle.",
+          "nEntries": 1,
+          "answer": "No information available.",
+          "f1": 0.08,
+          "verdict": 1
+        },
+        {
+          "idx": 61,
+          "question": "What was my personal best time in the charity 5K run?",
+          "groundTruth": "25 minutes and 50 seconds (or 25:50)",
+          "nEntries": 4,
+          "answer": "Your personal best time in the charity 5K run was 25:50.",
+          "f1": 0.11764705882352941,
+          "verdict": 1
+        },
+        {
+          "idx": 62,
+          "question": "Where did Rachel move to after her recent relocation?",
+          "groundTruth": "the suburbs",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 63,
+          "question": "How often do I attend yoga classes to help with my anxiety?",
+          "groundTruth": "Three times a week.",
+          "nEntries": 4,
+          "answer": "You attend yoga classes three times a week.",
+          "f1": 0.6,
+          "verdict": 1
+        },
+        {
+          "idx": 64,
+          "question": "How many hours have I spent on my abstract ocean sculpture?",
+          "groundTruth": "10-12 hours",
+          "nEntries": 4,
+          "answer": "You've spent 10–12 hours on your abstract ocean sculpture.",
+          "f1": 0.1818181818181818,
+          "verdict": 1
+        },
+        {
+          "idx": 65,
+          "question": "What day of the week do I take a cocktail-making class?",
+          "groundTruth": "Friday",
+          "nEntries": 4,
+          "answer": "You take your cocktail-making class on Friday.",
+          "f1": 0.25,
+          "verdict": 1
+        },
+        {
+          "idx": 66,
+          "question": "Where do I initially keep my old sneakers?",
+          "groundTruth": "under my bed",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 67,
+          "question": "How many pages of 'A Short History of Nearly Everything' have I read so far?",
+          "groundTruth": "220",
+          "nEntries": 4,
+          "answer": "You've read 220 pages so far (you mentioned being on page 220 on 2023/05/29, up from page 200 on 2023/05/20).",
+          "f1": 0.09523809523809523,
+          "verdict": 1
+        },
+        {
+          "idx": 68,
+          "question": "How many titles are currently on my to-watch list?",
+          "groundTruth": "25",
+          "nEntries": 4,
+          "answer": "25 titles.",
+          "f1": 0.6666666666666666,
+          "verdict": 1
+        },
+        {
+          "idx": 69,
+          "question": "How long have I been using my Fitbit Charge 3?",
+          "groundTruth": "9 months",
+          "nEntries": 4,
+          "answer": "You've been using your Fitbit Charge 3 for 9 months (as of September 2, 2023).",
+          "f1": 0.23529411764705882,
+          "verdict": 1
+        },
+        {
+          "idx": 70,
+          "question": "What type of camera lens did I purchase most recently?",
+          "groundTruth": "a 70-200mm zoom lens",
+          "nEntries": 4,
+          "answer": "You most recently purchased a 50mm prime lens.",
+          "f1": 0.2,
+          "verdict": 0
+        },
+        {
+          "idx": 71,
+          "question": "How many MCU films did I watch in the last 3 months?",
+          "groundTruth": "5",
+          "nEntries": 4,
+          "answer": "You said you watched 5 MCU films in the last 3 months (in your message on 2023/05/25). Note that in an earlier message on 2023/05/20 you mentioned 4 MCU films in the last 3 months.",
+          "f1": 0.06060606060606061,
+          "verdict": 1
+        },
+        {
+          "idx": 72,
+          "question": "What company is Rachel, an old colleague from my previous company, currently working at?",
+          "groundTruth": "TechCorp",
+          "nEntries": 3,
+          "answer": "Rachel is currently at TechCorp.",
+          "f1": 0.33333333333333337,
+          "verdict": 1
+        },
+        {
+          "idx": 73,
+          "question": "Where is the painting 'Ethereal Dreams' by Emma Taylor currently hanging?",
+          "groundTruth": "in my bedroom",
+          "nEntries": 4,
+          "answer": "根据记忆，'Ethereal Dreams' by Emma Taylor 目前挂在卧室的床头上方（above the bed）。",
+          "f1": 0,
+          "verdict": 1
+        },
+        {
+          "idx": 74,
+          "question": "How many episodes of the Science series have I completed on Crash Course?",
+          "groundTruth": "50",
+          "nEntries": 4,
+          "answer": "You've completed 50 episodes of Crash Course's Science series.",
+          "f1": 0.19999999999999998,
+          "verdict": 1
+        },
+        {
+          "idx": 75,
+          "question": "How many new postcards have I added to my collection since I started collecting again?",
+          "groundTruth": "25",
+          "nEntries": 4,
+          "answer": "根据记忆，你在 2023/08/11 提到自重新开始收藏以来新增了 17 张明信片；在 2023/11/30 又提到新增了 25 张。",
+          "f1": 0.19999999999999998,
+          "verdict": 1
+        },
+        {
+          "idx": 76,
+          "question": "How long have I been living in my current apartment in Harajuku?",
+          "groundTruth": "3 months",
+          "nEntries": 4,
+          "answer": "You've been living in your Harajuku studio apartment for 3 months (as of October 15, 2023).",
+          "f1": 0.2222222222222222,
+          "verdict": 1
+        },
+        {
+          "idx": 77,
+          "question": "How long have my parents been staying with me in the US?",
+          "groundTruth": "nine months",
+          "nEntries": 4,
+          "answer": "根据记忆，你的父母已经和你一起在美国住了九个月（截至2023年10月20日的记录；更早的2023年7月16日记录中为六个月）。",
+          "f1": 0,
+          "verdict": 1
+        },
+        {
+          "idx": 78,
+          "question": "How long have I had my cat, Luna?",
+          "groundTruth": "9 months",
+          "nEntries": 3,
+          "answer": "You've had Luna for about 9 months.",
+          "f1": 0.4444444444444445,
+          "verdict": 1
+        },
+        {
+          "idx": 79,
+          "question": "How many dozen eggs do we currently have stocked up in our refrigerator?",
+          "groundTruth": "20",
+          "nEntries": 4,
+          "answer": "根据记忆，最近一次（2023/03/15）提到冰箱里存有 **20 dozen** 鸡蛋。",
+          "f1": 0.4,
+          "verdict": 1
+        },
+        {
+          "idx": 80,
+          "question": "Did I finish reading 'The Nightingale' by Kristin Hannah?",
+          "groundTruth": "Yes",
+          "nEntries": 4,
+          "answer": "Yes. In a later message you said you had recently finished reading \"The Nightingale\" by Kristin Hannah, calling it a powerful and emotional read.",
+          "f1": 0.0909090909090909,
+          "verdict": 1
+        },
+        {
+          "idx": 81,
+          "question": "What is my current highest score in Ticket to Ride?",
+          "groundTruth": "132 points",
+          "nEntries": 4,
+          "answer": "Your current highest score in Ticket to Ride is 132 points.",
+          "f1": 0.3076923076923077,
+          "verdict": 1
+        },
+        {
+          "idx": 82,
+          "question": "How much did I earn at the Downtown Farmers Market on my most recent visit?",
+          "groundTruth": "$420",
+          "nEntries": 4,
+          "answer": "You earned $420 at the Downtown Farmers Market on your most recent visit.",
+          "f1": 0.15384615384615385,
+          "verdict": 1
+        },
+        {
+          "idx": 83,
+          "question": "What time do I usually go to the gym?",
+          "groundTruth": "6:00 pm",
+          "nEntries": 4,
+          "answer": "你通常晚上 7:00 去健身房（周一、周三、周五）。",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 84,
+          "question": "Where am I planning to stay for my birthday trip to Hawaii?",
+          "groundTruth": "Oahu",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 85,
+          "question": "What was my previous frequent flyer status on United Airlines before I got the current status?",
+          "groundTruth": "Premier Silver",
+          "nEntries": 4,
+          "answer": "根据记忆，你之前提到自己刚达到 20,000 英里，因此有资格获得 **Premier Silver** 身份；后来（2023/05/30）你表示自己刚达到 **Premier Gold** 身份。因此，在获得当前 Premier Gold 身份之前，你的身份是 **Premier Silver**。",
+          "f1": 0.25,
+          "verdict": 1
+        },
+        {
+          "idx": 86,
+          "question": "How many autographed baseballs have I added to my collection in the first three months of collection?",
+          "groundTruth": "15",
+          "nEntries": 4,
+          "answer": "You added 15 autographed baseballs in the first three months of collecting.",
+          "f1": 0.16666666666666669,
+          "verdict": 1
+        },
+        {
+          "idx": 87,
+          "question": "How much time do I dedicate to coding exercises each day?",
+          "groundTruth": "about two hours",
+          "nEntries": 4,
+          "answer": "You dedicate about two hours each day to coding exercises.",
+          "f1": 0.4615384615384615,
+          "verdict": 1
+        },
+        {
+          "idx": 88,
+          "question": "How many pre-1920 American coins do I have in my collection?",
+          "groundTruth": "38",
+          "nEntries": 4,
+          "answer": "You have 37 pre-1920 American coins in your collection.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 89,
+          "question": "How much weight have I lost since I started going to the gym consistently?",
+          "groundTruth": "10 pounds",
+          "nEntries": 4,
+          "answer": "You've lost 10 pounds since you started going to the gym consistently 3 months ago.",
+          "f1": 0.25,
+          "verdict": 1
+        },
+        {
+          "idx": 90,
+          "question": "What is my current record in the recreational volleyball league?",
+          "groundTruth": "5-2",
+          "nEntries": 3,
+          "answer": "Your volleyball team, the Net Ninjas, has a 5-2 record.",
+          "f1": 0.2222222222222222,
+          "verdict": 1
+        },
+        {
+          "idx": 91,
+          "question": "What type of vehicle model am I currently working on?",
+          "groundTruth": "Ford F-150 pickup truck",
+          "nEntries": 4,
+          "answer": "You're working on a Ford Mustang Shelby GT350R model.",
+          "f1": 0.16666666666666666,
+          "verdict": 0
+        },
+        {
+          "idx": 92,
+          "question": "How many largemouth bass did I catch with Alex on the earlier fishing trip to Lake Michigan before the 7/22 trip?",
+          "groundTruth": "7",
+          "nEntries": 4,
+          "answer": "No information available. The memories mention catching 9 largemouth bass with Alex on the 7/22 trip, but do not state how many were caught on an earlier trip.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 93,
+          "question": "How many women are on the team led by my former manager Rachel?",
+          "groundTruth": "6",
+          "nEntries": 4,
+          "answer": "Rachel's team has 6 women out of 10 people.",
+          "f1": 0.19999999999999998,
+          "verdict": 1
+        },
+        {
+          "idx": 94,
+          "question": "How many times have I met up with Alex from Germany?",
+          "groundTruth": "We've met up twice.",
+          "nEntries": 4,
+          "answer": "You've met up with Alex from Germany twice.",
+          "f1": 0.5,
+          "verdict": 1
+        },
+        {
+          "idx": 95,
+          "question": "How many trips have I taken my Canon EOS 80D camera on?",
+          "groundTruth": "five",
+          "nEntries": 4,
+          "answer": "You've taken your Canon EOS 80D on five trips.",
+          "f1": 0.19999999999999998,
+          "verdict": 1
+        },
+        {
+          "idx": 96,
+          "question": "How many Italian restaurants have I tried in my city?",
+          "groundTruth": "The information provided is not enough. You mentioned trying Korean restaurants but not Italian restaurants.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0.11764705882352941,
+          "verdict": 1
+        },
+        {
+          "idx": 97,
+          "question": "How often do I see Dr. Johnson?",
+          "groundTruth": "The information provided is not enough. You mentioned seeing Dr. Smith but not Dr. Johnson.",
+          "nEntries": 4,
+          "answer": "No information available. 记忆中提到的是 Dr. Smith，没有关于 Dr. Johnson 的信息。",
+          "f1": 0.34782608695652173,
+          "verdict": 1
+        },
+        {
+          "idx": 98,
+          "question": "How many autographed football have I added to my collection in the first three months of collection?",
+          "groundTruth": "The information provided is not enough. You mentioned collecting autographed baseball but not football.",
+          "nEntries": 4,
+          "answer": "No information available. The memories mention autographed baseballs (15 in the first three months, and 20 added in the past few months), but nothing about autographed footballs.",
+          "f1": 0.16216216216216217,
+          "verdict": 1
+        },
+        {
+          "idx": 99,
+          "question": "Before I purchased the gravel bike, do I have other bikes in addition to my mountain bike and my commuter bike?",
+          "groundTruth": "Yes. (You have a road bike too.)",
+          "nEntries": 4,
+          "answer": "Yes. Before purchasing the new bike, you had three bikes in total: a road bike, a mountain bike, and a commuter bike. So in addition to your mountain bike and commuter bike, you also had a road bike.",
+          "f1": 0.20512820512820512,
+          "verdict": 1
+        },
+        {
+          "idx": 100,
+          "question": "Can you recommend some resources where I can learn more about video editing?",
+          "groundTruth": "The user would prefer responses that suggest resources specifically tailored to Adobe Premiere Pro, especially those that delve into its advanced settings. They might not prefer general video editing resources or resources related to other video editing software.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 101,
+          "question": "Can you recommend some recent publications or conferences that I might find interesting?",
+          "groundTruth": "The user would prefer suggestions related to recent research papers, articles, or conferences that focus on artificial intelligence in healthcare, particularly those that involve deep learning for medical image analysis. They would not be interested in general AI topics or those unrelated to healthcare.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 102,
+          "question": "Can you recommend some interesting cultural events happening around me this weekend?",
+          "groundTruth": "The user would prefer responses that suggest cultural events where they can practice their language skills, particularly Spanish and French. They would also appreciate if the event has a focus on language learning resources. They would not prefer events that do not provide opportunities for language practice or cultural exchange.",
+          "nEntries": 1,
+          "answer": "No information available. The memory only contains general suggestions for finding cultural events (e.g., Eventbrite, Meetup, local news, cultural centers) and does not include any specific events happening around you this weekend.",
+          "f1": 0.17948717948717946,
+          "verdict": 0
+        },
+        {
+          "idx": 103,
+          "question": "Can you suggest some activities that I can do in the evening?",
+          "groundTruth": "The user would prefer suggestions that involve relaxing activities that can be done in the evening, preferably before 9:30 pm. They would not prefer suggestions that involve using their phone or watching TV, as these activities have been affecting their sleep quality.",
+          "nEntries": 4,
+          "answer": "根据记忆，你提到过希望晚上 9:30 前放松下来、为良好睡眠做准备，也问过睡前放松的冥想应用或引导冥想资源。记忆中没有给出具体的晚间活动建议清单，因此无法提供更多具体活动。",
+          "f1": 0.046511627906976744,
+          "verdict": 0
+        },
+        {
+          "idx": 104,
+          "question": "I've been struggling with my slow cooker recipes. Any advice on getting better results?",
+          "groundTruth": "The user would prefer responses that provide tips and advice specifically tailored to their slow cooker experiences, utilizing their recent success with beef stew and interest in making yogurt in the slow cooker. They might not prefer general slow cooker recipes or advice unrelated to their specific experiences and interests.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 105,
+          "question": "What should I serve for dinner this weekend with my homegrown ingredients?",
+          "groundTruth": "The user would prefer dinner suggestions that incorporate their homegrown cherry tomatoes and herbs like basil and mint, highlighting recipes that showcase their garden produce. They might not prefer suggestions that do not utilize these specific ingredients or do not emphasize the use of homegrown elements.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 106,
+          "question": "I've been thinking about making a cocktail for an upcoming get-together, but I'm not sure which one to choose. Any suggestions?",
+          "groundTruth": "Considering their mixology class background, the user would prefer cocktail suggestions that build upon their existing skills and interests, such as creative variations of classic cocktails or innovative twists on familiar flavors. They might appreciate recommendations that incorporate their experience with refreshing summer drinks like Pimm's Cup. The user would not prefer overly simplistic or basic cocktail recipes, and may not be interested in suggestions that don't take into account their mixology class background.",
+          "nEntries": 4,
+          "answer": "根据记忆，你之前提到想在这个周末尝试新鸡尾酒，并询问过适合夏天、使用 Hendrick's gin 的饮品推荐；你也提到已经做过经典 Pimm's Cup 和经典鸡尾酒，并对 “Pimm's Cup with a Twist” 感兴趣。记忆中还提到可用 Collins glass 盛装，以及 Ruby Red Grapefruit simple syrup 等元素。除此之外，记忆中没有更多具体的鸡尾酒推荐信息。",
+          "f1": 0.06451612903225806,
+          "verdict": 1
+        },
+        {
+          "idx": 107,
+          "question": "I've been feeling like my chocolate chip cookies need something extra. Any advice?",
+          "groundTruth": "The user would prefer responses that build upon their previous experimentation with turbinado sugar, suggesting ingredients or techniques that complement its richer flavor. They might not prefer generic cookie-making advice or suggestions that don't take into account their existing use of turbinado sugar.",
+          "nEntries": 2,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 108,
+          "question": "I was thinking about rearranging the furniture in my bedroom this weekend. Any tips?",
+          "groundTruth": "The user would prefer responses that take into account their existing plans to replace the bedroom dresser and their interest in mid-century modern style, suggesting furniture layouts that accommodate the new dresser and incorporate elements of this design aesthetic. They might not prefer general furniture arrangement tips or suggestions that do not consider their specific design preferences.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 109,
+          "question": "I was thinking of trying a new coffee creamer recipe. Any recommendations?",
+          "groundTruth": "The user would prefer responses that suggest variations on their existing almond milk, vanilla extract, and honey creamer recipe or new ideas that align with their goals of reducing sugar intake and saving money. They might not prefer responses that recommend commercial creamer products or recipes that are high in sugar or expensive.",
+          "nEntries": 3,
+          "answer": "根据记忆，你之前提到自己在用杏仁奶、香草精和蜂蜜自制风味奶精，并希望它更健康。记忆中的建议包括：\n\n- 用甜菊糖、罗汉果甜味剂或雪莲果糖浆等低糖甜味剂替代蜂蜜\n- 选择无糖、无调味、有机的杏仁奶\n- 减少甜味剂用量\n- 加肉桂、肉豆蔻或小豆蔻等香料增加风味\n- 尝试腰果奶或燕麦奶获得更浓郁口感\n- 加一小撮盐平衡风味、减少对甜味的需求\n- 尝试香草搭配杏仁、椰子或榛子等风味提取物\n- 可加入益生菌粉或益生菌酸奶\n- 可加入胶原蛋白肽、蛋白粉或MCT油\n\n记忆中没有其他具体的新奶精配方推荐。",
+          "f1": 0,
+          "verdict": 1
+        },
+        {
+          "idx": 110,
+          "question": "I've been feeling nostalgic lately. Do you think it would be a good idea to attend my high school reunion?",
+          "groundTruth": "The user would prefer responses that draw upon their personal experiences and memories, specifically their positive high school experiences such as being part of the debate team and taking advanced placement courses. They would prefer suggestions that highlight the potential benefits of attending the reunion, such as reconnecting with old friends and revisiting favorite subjects like history and economics. The user might not prefer generic or vague responses that do not take into account their individual experiences and interests.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 111,
+          "question": "I am planning another theme park weekend; do you have any suggestions?",
+          "groundTruth": "The user would prefer theme park suggestions that cater to their interest in both thrill rides and special events, utilizing their previous experiences at Disneyland, Knott's Berry Farm, Six Flags Magic Mountain, and Universal Studios Hollywood as a reference point. They would also appreciate recommendations that highlight unique food experiences and nighttime shows. The user might not prefer suggestions that focus solely on one aspect of theme parks, such as only thrill rides or only family-friendly attractions, and may not be interested in parks that lack special events or unique dining options.",
+          "nEntries": 4,
+          "answer": "根据记忆，你之前提到过对 Disneyland、Knott's Berry Farm、Six Flags Magic Mountain 和 Universal Studios Hollywood 的即将到来的主题活动感兴趣，记忆中的建议包括：\n\n- **Disneyland**：Halloween Time（9月中旬起，主题装饰、美食、特别演出，如万圣节游行和 Oogie Boogie Bash）；Holiday Season（11月初起）。\n- **Knott's Berry Farm**：Knott's Scary Farm（秋季，鬼屋迷宫、惊吓区、现场娱乐）；Christmas Celebration（11月下旬起）。\n- **Six Flags Magic Mountain**：Fright Fest（9月下旬至11月初）；Holiday in the Park（11月下旬起）。\n- **Universal Studios Hollywood**：Halloween Horror Nights（9月中旬至11月初）；Grinchmas（11月下旬起）。\n\n记忆中没有针对“另一次主题公园周末”的更具体新建议；建议查看各公园官网获取确切日期和详情。",
+          "f1": 0.15873015873015872,
+          "verdict": 1
+        },
+        {
+          "idx": 112,
+          "question": "I'm planning a trip to Denver soon. Any suggestions on what to do there?",
+          "groundTruth": "The user would prefer responses that take into account their previous experience in Denver, specifically their interest in live music and memorable encounter with Brandon Flowers. They might appreciate suggestions that revisit or build upon this experience, such as revisiting the same bar or exploring similar music venues in the area. The user may not prefer general tourist recommendations or activities unrelated to their interest in live music.",
+          "nEntries": 3,
+          "answer": "根据记忆，你之前提到过喜欢丹佛的音乐氛围，并问过值得去的音乐场地和音乐节。记忆里列出的建议包括：\n\n**音乐场地：** Red Rocks Park and Amphitheatre、The Ogden Theatre、The Bluebird Theater、The Fillmore Auditorium、Larimer Lounge、The hi-dive、The Marquis Theater。\n\n**音乐节：** Grandoozy、Denver Folk Festival、Denver Jazz Festival、Westword Music Showcase、Riot Fest Denver。\n\n**其他音乐相关地点：** Twist & Shout Records。\n\n另外，你还问过 Red Rocks Amphitheater 附近有没有好的 BBQ 店，但记忆中没有相关回答内容。",
+          "f1": 0.0392156862745098,
+          "verdict": 1
+        },
+        {
+          "idx": 113,
+          "question": "I noticed my bike seems to be performing even better during my Sunday group rides. Could there be a reason for this?",
+          "groundTruth": "The user would prefer responses that reference specific details from their previous interactions, such as the replacement of the bike's chain and cassette, and the use of a new Garmin bike computer. They might prefer explanations that connect these details to the observed improvement in bike performance. The user may not prefer responses that fail to acknowledge these specific details or provide vague, general explanations for the improvement.",
+          "nEntries": 3,
+          "answer": "根据记忆，你在 2024 年 2 月 1 日更换了旧自行车的链条和飞轮（chain and cassette），这提升了自行车的性能。这可能是你周日集体骑行时感觉表现更好的原因。",
+          "f1": 0.028985507246376812,
+          "verdict": 1
+        },
+        {
+          "idx": 114,
+          "question": "Can you suggest some activities I can do during my commute to work?",
+          "groundTruth": "The user would prefer suggestions related to listening to new podcasts or audiobooks, especially the genre beyond true crime or self-improvement, such as history. They may not be interested in activities that require visual attention, such as reading or watching videos, as they are commuting. The user would not prefer general podcast topics such as true crime or self-improvement, as the user wants to explore other topics.",
+          "nEntries": 4,
+          "answer": "根据记忆，你提到通勤单程约 40 分钟，并且对历史类播客感兴趣。记忆中的建议主要是围绕通勤时听播客来安排的，例如：\n\n- 制作历史播客播放列表（如 Hardcore History、Lore、The Dollop），方便切换节目。\n- 在不同播客之间轮换收听，避免疲劳。\n- 选择约 30–60 分钟的节目，配合 40 分钟的通勤时间。\n- 遇到特别吸引人的节目可以连续收听。\n- 需要换换节奏时可以暂停历史播客，改听其他类型。\n- 根据心情选择轻松或深入的节目。\n- 规律利用每天的通勤时间收听播客。\n\n除此之外，记忆中没有提到其他通勤活动。",
+          "f1": 0,
+          "verdict": 1
+        },
+        {
+          "idx": 115,
+          "question": "I'm checking our previous chat about the shift rotation sheet for GM social media agents. Can you remind me what was the rotation for Admon on a Sunday?",
+          "groundTruth": "Admon was assigned to the 8 am - 4 pm (Day Shift) on Sundays.",
+          "nEntries": 4,
+          "answer": "Admon was assigned to the **8 am – 4 pm (Day Shift)** on Sunday.",
+          "f1": 0.8799999999999999,
+          "verdict": 1
+        },
+        {
+          "idx": 116,
+          "question": "I'm going back to our previous conversation about the children's book on dinosaurs. Can you remind me what color was the scaly body of the Plesiosaur in the image?",
+          "groundTruth": "The Plesiosaur had a blue scaly body.",
+          "nEntries": 3,
+          "answer": "The Plesiosaur's scaly body was blue.",
+          "f1": 0.6,
+          "verdict": 1
+        },
+        {
+          "idx": 117,
+          "question": "Can you remind me of the name of the romantic Italian restaurant in Rome you recommended for dinner?",
+          "groundTruth": "Roscioli",
+          "nEntries": 4,
+          "answer": "Roscioli.",
+          "f1": 1,
+          "verdict": 1
+        },
+        {
+          "idx": 118,
+          "question": "I'm planning my trip to Amsterdam again and I was wondering, what was the name of that hostel near the Red Light District that you recommended last time?",
+          "groundTruth": "International Budget Hostel",
+          "nEntries": 4,
+          "answer": "International Budget Hostel.",
+          "f1": 1,
+          "verdict": 1
+        },
+        {
+          "idx": 119,
+          "question": "In our previous chat, you suggested 'sexual compulsions' and a few other options for alternative terms for certain behaviors. Can you remind me what the other four options were?",
+          "groundTruth": "I suggested 'sexual fixations', 'problematic sexual behaviors', 'sexual impulsivity', and 'compulsive sexuality'.",
+          "nEntries": 4,
+          "answer": "The other four options were:\n\n1. Sexual fixations\n2. Problematic sexual behaviors\n3. Sexual impulsivity\n4. Compulsive sexuality",
+          "f1": 0.6206896551724139,
+          "verdict": 1
+        },
+        {
+          "idx": 120,
+          "question": "I wanted to follow up on our previous conversation about binaural beats for anxiety and depression. Can you remind me how many subjects were in the study published in the journal Music and Medicine that found significant reductions in symptoms of depression, anxiety, and stress?",
+          "groundTruth": "38 subjects",
+          "nEntries": 3,
+          "answer": "The study published in the journal *Music and Medicine* involved **38 subjects**.",
+          "f1": 0.33333333333333337,
+          "verdict": 1
+        },
+        {
+          "idx": 121,
+          "question": "I wanted to follow up on our previous conversation about front-end and back-end development. Can you remind me of the specific back-end programming languages you recommended I learn?",
+          "groundTruth": "I recommended learning Ruby, Python, or PHP as a back-end programming language.",
+          "nEntries": 4,
+          "answer": "记忆中提到建议学习的后端编程语言有：Ruby、Python 和 PHP。",
+          "f1": 0,
+          "verdict": 1
+        },
+        {
+          "idx": 122,
+          "question": "I'm going back to our previous chat about the Lost Temple of the Djinn one-shot. Can you remind me how many mummies the party will face in the temple?",
+          "groundTruth": "4",
+          "nEntries": 1,
+          "answer": "The party will face 4 mummies in the temple.",
+          "f1": 0.25,
+          "verdict": 1
+        },
+        {
+          "idx": 123,
+          "question": "I was going through our previous conversation about The Library of Babel, and I wanted to confirm - what did Borges say about the center and circumference of the Library?",
+          "groundTruth": "According to Borges, 'The Library is a sphere whose exact center is any one of its hexagons and whose circumference is inaccessible.'",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 124,
+          "question": "I was thinking about our previous conversation about data privacy and security. You mentioned that companies use two-factor authentication to enhance security. Can you remind me what kind of two-factor authentication methods you were referring to?",
+          "groundTruth": "I mentioned biometric authentication or one-time passwords (OTP) as examples of two-factor authentication methods.",
+          "nEntries": 4,
+          "answer": "记忆中提到，公司采用更简便高效的安全措施，例如指纹、面部识别或双因素认证；但没有具体说明所指的是哪些类型的双因素认证方法。",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 125,
+          "question": "I'm going back to our previous conversation about DIY home decor projects using recycled materials. Can you remind me what sealant you recommended for the newspaper flower vase?",
+          "groundTruth": "Mod Podge or another sealant",
+          "nEntries": 4,
+          "answer": "记忆中提到，报纸花瓶可以用 Mod Podge 或其他密封剂（sealant）密封，使其防水。",
+          "f1": 0.4444444444444445,
+          "verdict": 1
+        },
+        {
+          "idx": 126,
+          "question": "I was going through our previous chat and I wanted to clarify something about the prayer of beginners in Tanqueray's Spiritual Life treatise. Can you remind me which chapter of the second part discusses vocal prayer and meditation?",
+          "groundTruth": "Chapter 4 of Book 1, titled 'Vocal Prayer and Meditation'.",
+          "nEntries": 4,
+          "answer": "根据记忆，Adolphe Tanqueray《Spiritual Life》论著第二部分中讨论初学者祈祷的章节是 Book 1 的第 4 章，标题为 “Vocal Prayer and Meditation”。",
+          "f1": 0.45454545454545453,
+          "verdict": 1
+        },
+        {
+          "idx": 127,
+          "question": "I remember you provided a list of 100 prompt parameters that I can specify to influence your output. Can you remind me what was the 27th parameter on that list?",
+          "groundTruth": "The 27th parameter was 'Sound effects (e.g., ambient, diegetic, non-diegetic, etc.)'.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 128,
+          "question": "I wanted to follow up on our previous conversation about mindfulness techniques. You mentioned some great resources for guided imagery exercises, can you remind me of the website that had free exercises like 'The Mountain Meditation' and 'The Body Scan Meditation'?",
+          "groundTruth": "Mindful.org.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 129,
+          "question": "I was going through our previous conversation about atmospheric correction methods, and I wanted to confirm - you mentioned that 6S, MAJA, and Sen2Cor are all algorithms for atmospheric correction of remote sensing images. Can you remind me which one is implemented in the SIAC_GEE tool?",
+          "groundTruth": "The 6S algorithm is implemented in the SIAC_GEE tool.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 130,
+          "question": "I'm planning another trip to New York City and I was wondering if you could remind me of that vegan eatery you recommended last time, the one with multiple locations throughout the city?",
+          "groundTruth": "By Chloe",
+          "nEntries": 4,
+          "answer": "By Chloe — the popular plant-based eatery with multiple locations throughout the city, offering vegan burgers, salads, pastas, and baked goods.",
+          "f1": 0.1904761904761905,
+          "verdict": 1
+        },
+        {
+          "idx": 131,
+          "question": "I was going through our previous conversation about political propaganda and humor, and I was wondering if you could remind me of that Soviet cartoon you mentioned that mocked Western culture?",
+          "groundTruth": "Nu, pogodi!",
+          "nEntries": 4,
+          "answer": "The Soviet cartoon mentioned was **“Nu, pogodi!”** — it was described as mocking Western culture and portraying the Soviet Union as superior.",
+          "f1": 0,
+          "verdict": 1
+        },
+        {
+          "idx": 132,
+          "question": "I was going through our previous chat. Can you remind me of the name of the last venue you recommended in the list of popular venues in Portland for indie music shows?",
+          "groundTruth": "Revolution Hall",
+          "nEntries": 4,
+          "answer": "The last venue in the list was **Revolution Hall**.",
+          "f1": 0.4444444444444445,
+          "verdict": 1
+        },
+        {
+          "idx": 133,
+          "question": "I wanted to follow up on our previous conversation about language learning apps. You mentioned a few options, and I was wondering if you could remind me of the one that uses mnemonics to help learners memorize words and phrases?",
+          "groundTruth": "Memrise",
+          "nEntries": 3,
+          "answer": "Memrise 是使用助记法（mnemonics）帮助学习者记忆单词和短语的语言学习应用。",
+          "f1": 0.6666666666666666,
+          "verdict": 1
+        },
+        {
+          "idx": 134,
+          "question": "I was going through our previous conversation and I was wondering if you could remind me of the two companies you mentioned that prioritize employee safety and well-being like Triumvirate?",
+          "groundTruth": "Patagonia and Southwest Airlines.",
+          "nEntries": 4,
+          "answer": "你提到的两家公司是 Patagonia 和 Southwest Airlines。",
+          "f1": 0.4444444444444445,
+          "verdict": 1
+        },
+        {
+          "idx": 135,
+          "question": "I'm looking back at our previous conversation about the Bajimaya v Reward Homes Pty Ltd case. Can you remind me what year the construction of the house began?",
+          "groundTruth": "2014.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 136,
+          "question": "I was going through our previous chat and I was wondering, what was Andy wearing in the script you wrote for the comedy movie scene?",
+          "groundTruth": "Andy was wearing an untidy, stained white shirt.",
+          "nEntries": 4,
+          "answer": "Andy was wearing an untidy, stained white shirt.",
+          "f1": 1,
+          "verdict": 1
+        },
+        {
+          "idx": 137,
+          "question": "I was thinking back to our previous conversation about the Radiation Amplified zombie, and I was wondering if you remembered what we finally decided to name it?",
+          "groundTruth": "Fissionator.",
+          "nEntries": 4,
+          "answer": "No information available. The memories only show name suggestions (e.g., \"Radialisk,\" \"Contaminated Colossus,\" \"Irradiated Behemoth,\" and the one-word list including \"Fissionator\"), but nothing indicates a final decision was made.",
+          "f1": 0.07407407407407407,
+          "verdict": 1
+        },
+        {
+          "idx": 138,
+          "question": "I'm trying to recall what the designation on my jumpsuit was that helped me find the file number in the records room?",
+          "groundTruth": "The designation on your jumpsuit was 'LIV'.",
+          "nEntries": 4,
+          "answer": "The designation on your jumpsuit was \"LIV\".",
+          "f1": 1,
+          "verdict": 1
+        },
+        {
+          "idx": 139,
+          "question": "I'm looking back at our previous conversation about the Seco de Cordero recipe from Ancash. You mentioned using a light or medium-bodied beer, but I was wondering if you could remind me what type of beer you specifically recommended?",
+          "groundTruth": "I recommended using a Pilsner or Lager for the recipe.",
+          "nEntries": 4,
+          "answer": "记忆中提到，建议使用 light or medium-bodied beer，并说 **pilsner or lager** 会比较合适；也可以使用来自 Ancash 的本地啤酒，让这道菜更有地道风味。",
+          "f1": 0.3157894736842105,
+          "verdict": 1
+        },
+        {
+          "idx": 140,
+          "question": "I'm looking back at our previous conversation where you created two sad songs for me. Can you remind me what was the chord progression for the chorus in the second song?",
+          "groundTruth": "C D E F G A B A G F E D C",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 141,
+          "question": "I was looking back at our previous conversation about environmentally responsible supply chain practices, and I was wondering if you could remind me of the company you mentioned that's doing a great job with sustainability?",
+          "groundTruth": "Patagonia",
+          "nEntries": 4,
+          "answer": "Patagonia — the outdoor clothing and gear company.",
+          "f1": 0.25,
+          "verdict": 1
+        },
+        {
+          "idx": 142,
+          "question": "I remember you told me to dilute tea tree oil with a carrier oil before applying it to my skin. Can you remind me what the recommended ratio is?",
+          "groundTruth": "The recommended ratio is 1:10, meaning one part tea tree oil to ten parts carrier oil.",
+          "nEntries": 4,
+          "answer": "记忆中提到，茶树油与载体油（如椰子油、荷荷巴油或杏仁油）的推荐稀释比例是 **1:10**。",
+          "f1": 0,
+          "verdict": 1
+        },
+        {
+          "idx": 143,
+          "question": "What degree did I graduate with?",
+          "groundTruth": "Business Administration",
+          "nEntries": 4,
+          "answer": "You graduated with a degree in Business Administration.",
+          "f1": 0.4444444444444445,
+          "verdict": 1
+        },
+        {
+          "idx": 144,
+          "question": "Where did I redeem a $5 coupon on coffee creamer?",
+          "groundTruth": "Target",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 145,
+          "question": "What is the name of the playlist I created on Spotify?",
+          "groundTruth": "Summer Vibes",
+          "nEntries": 3,
+          "answer": "Summer Vibes",
+          "f1": 1,
+          "verdict": 1
+        },
+        {
+          "idx": 146,
+          "question": "Where do I take yoga classes?",
+          "groundTruth": "Serenity Yoga",
+          "nEntries": 3,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 147,
+          "question": "When did I volunteer at the local animal shelter's fundraising dinner?",
+          "groundTruth": "February 14th",
+          "nEntries": 4,
+          "answer": "No information available. The memories mention volunteering at the \"Love is in the Air\" fundraising dinner, but they don't specify that it was at a local animal shelter, nor do they give a clear date beyond \"back in February\" / \"back on Valentine's Day.\"",
+          "f1": 0.05,
+          "verdict": 1
+        },
+        {
+          "idx": 148,
+          "question": "What was my previous occupation?",
+          "groundTruth": "Marketing specialist at a small startup",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 149,
+          "question": "How many playlists do I have on Spotify?",
+          "groundTruth": "20",
+          "nEntries": 4,
+          "answer": "You have 20 playlists on Spotify.",
+          "f1": 0.2857142857142857,
+          "verdict": 1
+        },
+        {
+          "idx": 150,
+          "question": "What was the discount I got on my first purchase from the new clothing brand?",
+          "groundTruth": "10%",
+          "nEntries": 4,
+          "answer": "You got a 10% discount on your first purchase from that new clothing brand.",
+          "f1": 0.14285714285714288,
+          "verdict": 1
+        },
+        {
+          "idx": 151,
+          "question": "What did I buy for my sister's birthday gift?",
+          "groundTruth": "a yellow dress",
+          "nEntries": 4,
+          "answer": "你给姐姐买的生日礼物是一条黄色连衣裙和一对搭配的耳环。",
+          "f1": 0,
+          "verdict": 1
+        },
+        {
+          "idx": 152,
+          "question": "How many shirts did I pack for my 5-day trip to Costa Rica?",
+          "groundTruth": "7",
+          "nEntries": 4,
+          "answer": "No information available. 记忆中提到的是去哥斯达黎加带了7件衬衫，但没有说明是5天的行程。",
+          "f1": 0,
+          "verdict": 1
+        },
+        {
+          "idx": 153,
+          "question": "What brand are my favorite running shoes?",
+          "groundTruth": "Nike",
+          "nEntries": 4,
+          "answer": "Nike.",
+          "f1": 1,
+          "verdict": 1
+        },
+        {
+          "idx": 154,
+          "question": "How many bikes do I own?",
+          "groundTruth": "three",
+          "nEntries": 4,
+          "answer": "You own three bikes: a road bike, a mountain bike, and a commuter bike.",
+          "f1": 0.16666666666666669,
+          "verdict": 1
+        },
+        {
+          "idx": 155,
+          "question": "How many largemouth bass did I catch on my fishing trip to Lake Michigan?",
+          "groundTruth": "12",
+          "nEntries": 3,
+          "answer": "You caught 12 largemouth bass on your last trip to Lake Michigan.",
+          "f1": 0.15384615384615385,
+          "verdict": 1
+        },
+        {
+          "idx": 156,
+          "question": "What is the name of my cat?",
+          "groundTruth": "Luna",
+          "nEntries": 3,
+          "answer": "Your cat's name is Luna.",
+          "f1": 0.33333333333333337,
+          "verdict": 1
+        },
+        {
+          "idx": 157,
+          "question": "What is my preferred gin-to-vermouth ratio for a classic gin martini?",
+          "groundTruth": "3:1",
+          "nEntries": 4,
+          "answer": "Your preferred gin-to-vermouth ratio is 3:1, with a dash of citrus bitters.",
+          "f1": 0.16666666666666669,
+          "verdict": 1
+        },
+        {
+          "idx": 158,
+          "question": "How much is the painting of a sunset worth in terms of the amount I paid for it?",
+          "groundTruth": "The painting is worth triple what I paid for it.",
+          "nEntries": 4,
+          "answer": "The flea market find is worth triple what you paid for it.",
+          "f1": 0.7000000000000001,
+          "verdict": 1
+        },
+        {
+          "idx": 159,
+          "question": "Where did I complete my Bachelor's degree in Computer Science?",
+          "groundTruth": "University of California, Los Angeles (UCLA)",
+          "nEntries": 2,
+          "answer": "You completed your Bachelor's degree in Computer Science at UCLA.",
+          "f1": 0.125,
+          "verdict": 1
+        },
+        {
+          "idx": 160,
+          "question": "What type of cocktail recipe did I try last weekend?",
+          "groundTruth": "lavender gin fizz",
+          "nEntries": 4,
+          "answer": "You tried a lavender gin fizz recipe last weekend.",
+          "f1": 0.5454545454545454,
+          "verdict": 1
+        },
+        {
+          "idx": 161,
+          "question": "Who did I have a conversation with about destiny?",
+          "groundTruth": "Sarah",
+          "nEntries": 4,
+          "answer": "You had a conversation about destiny with Sarah.",
+          "f1": 0.25,
+          "verdict": 1
+        },
+        {
+          "idx": 162,
+          "question": "What time do I stop checking work emails and messages?",
+          "groundTruth": "7 pm",
+          "nEntries": 2,
+          "answer": "You stop checking work emails and messages by 7 pm.",
+          "f1": 0.33333333333333337,
+          "verdict": 1
+        },
+        {
+          "idx": 163,
+          "question": "How long have I been collecting vintage cameras?",
+          "groundTruth": "three months",
+          "nEntries": 4,
+          "answer": "You've been collecting vintage cameras for three months.",
+          "f1": 0.4,
+          "verdict": 1
+        },
+        {
+          "idx": 164,
+          "question": "What did I bake for my niece's birthday party?",
+          "groundTruth": "a lemon blueberry cake",
+          "nEntries": 4,
+          "answer": "You made a lemon blueberry cake for your niece's birthday party.",
+          "f1": 0.4615384615384615,
+          "verdict": 1
+        },
+        {
+          "idx": 165,
+          "question": "How long did I wait for the decision on my asylum application?",
+          "groundTruth": "over a year",
+          "nEntries": 4,
+          "answer": "You said it took over a year for your asylum application to be approved.",
+          "f1": 0.2666666666666667,
+          "verdict": 1
+        },
+        {
+          "idx": 166,
+          "question": "How long was I in Japan for?",
+          "groundTruth": "two weeks",
+          "nEntries": 4,
+          "answer": "You were in Japan for two weeks.",
+          "f1": 0.4444444444444445,
+          "verdict": 1
+        },
+        {
+          "idx": 167,
+          "question": "How much screen time have I been averaging on Instagram per day?",
+          "groundTruth": "2 hours",
+          "nEntries": 4,
+          "answer": "You've been averaging around 2 hours of screen time on Instagram per day for the past two weeks.",
+          "f1": 0.21052631578947367,
+          "verdict": 1
+        },
+        {
+          "idx": 168,
+          "question": "What size is my new Samsung TV?",
+          "groundTruth": "55-inch",
+          "nEntries": 4,
+          "answer": "Your new Samsung TV is 55 inches.",
+          "f1": 0,
+          "verdict": 1
+        },
+        {
+          "idx": 169,
+          "question": "How many skeins of worsted weight yarn did I find in my stash?",
+          "groundTruth": "17",
+          "nEntries": 4,
+          "answer": "You found 17 skeins of worsted weight yarn in your stash.",
+          "f1": 0.16666666666666669,
+          "verdict": 1
+        },
+        {
+          "idx": 170,
+          "question": "What time do I usually get home from work on weeknights?",
+          "groundTruth": "6:30 pm",
+          "nEntries": 3,
+          "answer": "You usually get home from work around 6:30 pm on weekdays.",
+          "f1": 0.3076923076923077,
+          "verdict": 1
+        },
+        {
+          "idx": 171,
+          "question": "How much time do I dedicate to practicing guitar every day?",
+          "groundTruth": "30 minutes",
+          "nEntries": 3,
+          "answer": "You practice guitar for 30 minutes daily.",
+          "f1": 0.4444444444444445,
+          "verdict": 1
+        },
+        {
+          "idx": 172,
+          "question": "How long did Alex marinate the BBQ ribs in special sauce?",
+          "groundTruth": "24 hours",
+          "nEntries": 3,
+          "answer": "Alex marinated the BBQ ribs in a special sauce for 24 hours before grilling them.",
+          "f1": 0.2666666666666667,
+          "verdict": 1
+        },
+        {
+          "idx": 173,
+          "question": "What brand of shampoo do I currently use?",
+          "groundTruth": "Trader Joe's",
+          "nEntries": 4,
+          "answer": "Trader Joe's lavender scented shampoo.",
+          "f1": 0.5714285714285715,
+          "verdict": 1
+        },
+        {
+          "idx": 174,
+          "question": "Where did I meet Sophia?",
+          "groundTruth": "a coffee shop in the city",
+          "nEntries": 4,
+          "answer": "You met Sophia at a coffee shop in the city.",
+          "f1": 0.6666666666666666,
+          "verdict": 1
+        },
+        {
+          "idx": 175,
+          "question": "What is the name of my hamster?",
+          "groundTruth": "You did not mention this information. You mentioned your cat Luna but not your hamster.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0.1111111111111111,
+          "verdict": 1
+        },
+        {
+          "idx": 176,
+          "question": "What did I bake for my uncle's birthday party?",
+          "groundTruth": "You did not mention this information. You mentioned baking for your niece's birthday party but not your uncle's",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0.09523809523809525,
+          "verdict": 1
+        },
+        {
+          "idx": 177,
+          "question": "How much time do I dedicate to practicing violin every day?",
+          "groundTruth": "You did not mention this information. You mentioned practing guitar everyday, but not violin.",
+          "nEntries": 3,
+          "answer": "No information available.",
+          "f1": 0.11764705882352941,
+          "verdict": 1
+        },
+        {
+          "idx": 178,
+          "question": "How many days passed between my visit to the Museum of Modern Art (MoMA) and the 'Ancient Civilizations' exhibit at the Metropolitan Museum of Art?",
+          "groundTruth": "7 days. 8 days (including the last day) is also acceptable.",
+          "nEntries": 2,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 179,
+          "question": "How many weeks ago did I meet up with my aunt and receive the crystal chandelier?",
+          "groundTruth": "4",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 180,
+          "question": "How many days passed between the day I started playing along to my favorite songs on my old keyboard and the day I discovered a bluegrass band?",
+          "groundTruth": "6 days. 7 days (including the last day) is also acceptable.",
+          "nEntries": 4,
+          "answer": "8 days passed between March 25, 2023 and March 31, 2023.",
+          "f1": 0.09523809523809525,
+          "verdict": 0
+        },
+        {
+          "idx": 181,
+          "question": "How many weeks ago did I attend the friends and family sale at Nordstrom?",
+          "groundTruth": "2",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 182,
+          "question": "How many days ago did I attend the Maundy Thursday service at the Episcopal Church?",
+          "groundTruth": "4 days.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 183,
+          "question": "How many days passed between the day I started watering my herb garden and the day I harvested my first batch of fresh herbs?",
+          "groundTruth": "24 days. 25 days (including the last day) is also acceptable.",
+          "nEntries": 3,
+          "answer": "24 days passed between the two dates (March 22 to April 15, 2023).",
+          "f1": 0.1818181818181818,
+          "verdict": 1
+        },
+        {
+          "idx": 184,
+          "question": "How many days had passed since I finished reading 'The Seven Husbands of Evelyn Hugo' when I attended the book reading event at the local library, where the author of 'The Silent Patient' is discussing her latest thriller novel?",
+          "groundTruth": "18 days. 19 days (including the last day) is also acceptable.",
+          "nEntries": 3,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 185,
+          "question": "What is the order of the three trips I took in the past three months, from earliest to latest?",
+          "groundTruth": "I went on a day hike to Muir Woods National Monument with my family, then I went on a road trip with friends to Big Sur and Monterey, and finally I started my solo camping trip to Yosemite National Park.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 186,
+          "question": "How many days ago did I buy a smoker?",
+          "groundTruth": "10 days ago. 11 days (including the last day) is also acceptable.",
+          "nEntries": 3,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 187,
+          "question": "How many weeks in total do I spent on reading 'The Nightingale' and listening to 'Sapiens: A Brief History of Humankind' and 'The Power'?",
+          "groundTruth": "2 weeks for 'The Nightingale', 4 weeks for 'Sapiens: A Brief History of Humankind', and 2 weeks for 'The Power', so a total of 8 weeks.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 188,
+          "question": "How many weeks passed between the day I bought my new tennis racket and the day I received it?",
+          "groundTruth": "1 week",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 189,
+          "question": "What is the order of the six museums I visited from earliest to latest?",
+          "groundTruth": "Science Museum, Museum of Contemporary Art, Metropolitan Museum of Art, Museum of History, Modern Art Museum, Natural History Museum",
+          "nEntries": 2,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 190,
+          "question": "How many days passed between the day I received feedback about my car's suspension and the day I tested my new suspension setup?",
+          "groundTruth": "38 days. 39 days (including the last day) is also acceptable.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 191,
+          "question": "How many weeks passed between the time I sold homemade baked goods at the Farmers' Market for the last time and the time I participated in the Spring Fling Market?",
+          "groundTruth": "3 weeks",
+          "nEntries": 3,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 192,
+          "question": "How many days did it take me to finish 'The Nightingale' by Kristin Hannah?",
+          "groundTruth": "21 days. 22 days (including the last day) is also acceptable.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 193,
+          "question": "How many weeks had passed since I recovered from the flu when I went on my 10th jog outdoors?",
+          "groundTruth": "15",
+          "nEntries": 4,
+          "answer": "No information available",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 194,
+          "question": "How many days passed between the day I finished reading 'The Nightingale' and the day I started reading 'The Hitchhiker's Guide to the Galaxy'?",
+          "groundTruth": "1 day. 2 days (including the last day) is also acceptable.",
+          "nEntries": 2,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 195,
+          "question": "How many weeks have I been taking sculpting classes when I invested in my own set of sculpting tools?",
+          "groundTruth": "3",
+          "nEntries": 4,
+          "answer": "Based on the memories: you started sculpting classes on Saturday, 2023/02/11, and got your own set of sculpting tools on Saturday, 2023/03/04 — that's **3 weeks** later.",
+          "f1": 0.07407407407407407,
+          "verdict": 1
+        },
+        {
+          "idx": 196,
+          "question": "What is the order of airlines I flew with from earliest to latest before today?",
+          "groundTruth": "JetBlue, Delta, United, American Airlines",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 197,
+          "question": "How many days passed between the day I replaced my spark plugs and the day I participated in the Turbocharged Tuesdays auto racking event?",
+          "groundTruth": "29 days. 30 days (including the last day) is also acceptable.",
+          "nEntries": 4,
+          "answer": "29 days passed. The spark plugs were replaced on 2023/02/14, and the Turbocharged Tuesdays event was on 2023/03/15.",
+          "f1": 0.15384615384615385,
+          "verdict": 1
+        },
+        {
+          "idx": 198,
+          "question": "How many months passed between the completion of my undergraduate degree and the submission of my master's thesis?",
+          "groundTruth": "6 months",
+          "nEntries": 2,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 199,
+          "question": "Which event did I participate in first, the charity gala or the charity bake sale?",
+          "groundTruth": "I participated in the charity bake sale first.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 200,
+          "question": "How many days ago did I launch my website when I signed a contract with my first client?",
+          "groundTruth": "19 days ago. 20 days (including the last day) is also acceptable.",
+          "nEntries": 2,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 201,
+          "question": "How many days ago did I harvest my first batch of fresh herbs from the herb garden kit?",
+          "groundTruth": "3 days ago. 4 days (including the last day) is also acceptable.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 202,
+          "question": "How many days ago did I participate in the 5K charity run?",
+          "groundTruth": "7 days ago. 8 days (including the last day) is also acceptable.",
+          "nEntries": 2,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 203,
+          "question": "How many days passed between the day I fixed my mountain bike and the day I decided to upgrade my road bike's pedals?",
+          "groundTruth": "4 days. 5 days (including the last day) is also acceptable.",
+          "nEntries": 4,
+          "answer": "4 days passed. The mountain bike was fixed on 2023/03/15, and the pedal upgrade decision was on 2023/03/19.",
+          "f1": 0.15384615384615385,
+          "verdict": 1
+        },
+        {
+          "idx": 204,
+          "question": "How many days ago did I read the March 15th issue of The New Yorker?",
+          "groundTruth": "12 days ago. 13 days (including the last day) is also acceptable.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 205,
+          "question": "I mentioned participating in a sports event two weeks ago. What was the event?",
+          "groundTruth": "The company's annual charity soccer tournament.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 206,
+          "question": "What charity event did I participate in a month ago?",
+          "groundTruth": "the 'Walk for Hunger' charity event",
+          "nEntries": 2,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 207,
+          "question": "What gardening-related activity did I do two weeks ago?",
+          "groundTruth": "planting 12 new tomato saplings",
+          "nEntries": 2,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 208,
+          "question": "I mentioned that I participated in an art-related event two weeks ago. Where was that event held at?",
+          "groundTruth": "The Metropolitan Museum of Art.",
+          "nEntries": 1,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 209,
+          "question": "What was the the life event of one of my relatives that I participated in a week ago?",
+          "groundTruth": "my cousin's wedding",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 210,
+          "question": "What is the artist that I started to listen to last Friday?",
+          "groundTruth": "a bluegrass band that features a banjo player",
+          "nEntries": 3,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 211,
+          "question": "What was the significant buisiness milestone I mentioned four weeks ago?",
+          "groundTruth": "I signed a contract with my first client.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 212,
+          "question": "I mentioned visiting a museum two months ago. Did I visit with a friend or not?",
+          "groundTruth": "No, you did not visit with a friend.",
+          "nEntries": 4,
+          "answer": "Yes — you mentioned visiting the Science Museum with a friend who is a chemistry professor, including a behind-the-scenes tour.",
+          "f1": 0.26086956521739124,
+          "verdict": 0
+        },
+        {
+          "idx": 213,
+          "question": "What kitchen appliance did I buy 10 days ago?",
+          "groundTruth": "a smoker",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 214,
+          "question": "What was the social media activity I participated 5 days ago?",
+          "groundTruth": "You participated in a social media challenge called #PlankChallenge.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 215,
+          "question": "How many pages do I have left to read in 'The Nightingale'?",
+          "groundTruth": "190",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 216,
+          "question": "What was the approximate increase in Instagram followers I experienced in two weeks?",
+          "groundTruth": "100",
+          "nEntries": 4,
+          "answer": "Based on the memory: you started the year with 250 Instagram followers, and after two weeks of posting regularly you had around 350 followers — an approximate increase of 100 followers.",
+          "f1": 0.0689655172413793,
+          "verdict": 1
+        },
+        {
+          "idx": 217,
+          "question": "What is the total cost of the new food bowl, measuring cup, dental chews, and flea and tick collar I got for Max?",
+          "groundTruth": "$50",
+          "nEntries": 4,
+          "answer": "The total cost is **$50**: food bowl $15 + measuring cup $5 + dental chews $10 + flea and tick collar $20.",
+          "f1": 0.10526315789473684,
+          "verdict": 1
+        },
+        {
+          "idx": 218,
+          "question": "What is the difference in price between my luxury boots and the similar pair found at the budget store?",
+          "groundTruth": "$750",
+          "nEntries": 4,
+          "answer": "No information available. The memories mention the luxury boots cost $800 and that the user's budget for alternatives is $50–$100, but there is no mention of a specific similar pair found at a budget store or its price.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 219,
+          "question": "When did I submit my research paper on sentiment analysis?",
+          "groundTruth": "February 1st",
+          "nEntries": 4,
+          "answer": "No information available. The memory only mentions that you submitted a research paper on sentiment analysis to ACL/EACL, but it does not state when you submitted it.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 220,
+          "question": "Did I receive a higher percentage discount on my first order from HelloFresh, compared to my first UberEats order?",
+          "groundTruth": "Yes.",
+          "nEntries": 4,
+          "answer": "Yes. You mentioned getting a 40% discount on your first HelloFresh order, compared to 20% off your UberEats order last week.",
+          "f1": 0.09523809523809523,
+          "verdict": 1
+        },
+        {
+          "idx": 221,
+          "question": "How many plants did I initially plant for tomatoes and cucumbers?",
+          "groundTruth": "8",
+          "nEntries": 4,
+          "answer": "You initially planted 5 tomato plants and 3 cucumber plants.",
+          "f1": 0,
+          "verdict": 1
+        },
+        {
+          "idx": 222,
+          "question": "How much older am I than the average age of employees in my department?",
+          "groundTruth": "2.5 years",
+          "nEntries": 4,
+          "answer": "You are 2.5 years older than the average age of employees in your department (32 vs. 29.5).",
+          "f1": 0.2222222222222222,
+          "verdict": 1
+        },
+        {
+          "idx": 223,
+          "question": "How many Marvel movies did I re-watch?",
+          "groundTruth": "2",
+          "nEntries": 4,
+          "answer": "You re-watched 2 Marvel movies: Spider-Man: No Way Home and Avengers: Endgame.",
+          "f1": 0.15384615384615385,
+          "verdict": 1
+        },
+        {
+          "idx": 224,
+          "question": "What is the total number of goals and assists I have in the recreational indoor soccer league?",
+          "groundTruth": "5",
+          "nEntries": 4,
+          "answer": "根据记忆，你在休闲室内足球联赛中已打进 3 个进球，并有 2 次助攻，因此总计为 5（3 个进球 + 2 次助攻）。",
+          "f1": 0,
+          "verdict": 1
+        },
+        {
+          "idx": 225,
+          "question": "How many sports have I played competitively in the past?",
+          "groundTruth": "two",
+          "nEntries": 4,
+          "answer": "根据记忆，你提到过两项运动：高中时打过竞技网球（tennis），大学时游过竞技游泳（swimming）。因此是 2 项运动。",
+          "f1": 0,
+          "verdict": 1
+        },
+        {
+          "idx": 226,
+          "question": "How old was I when Alex was born?",
+          "groundTruth": "11",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 227,
+          "question": "What is the total number of days I spent in Japan and Chicago?",
+          "groundTruth": "11 days (or 12 days, if April 15th to 22nd is considered as 8 days)",
+          "nEntries": 4,
+          "answer": "No information available. The memories mention a Japan trip from April 15th to 22nd (8 days), but no dates or duration are given for the Chicago trip.",
+          "f1": 0.35897435897435903,
+          "verdict": 0
+        },
+        {
+          "idx": 228,
+          "question": "What percentage of the countryside property's price is the cost of the renovations I plan to do on my current house?",
+          "groundTruth": "10%",
+          "nEntries": 4,
+          "answer": "10% ($20,000 renovations ÷ $200,000 property price).",
+          "f1": 0.25,
+          "verdict": 1
+        },
+        {
+          "idx": 229,
+          "question": "How much more did I have to pay for the trip after the initial quote?",
+          "groundTruth": "$300",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 230,
+          "question": "How much did I spend on each coffee mug for my coworkers?",
+          "groundTruth": "$12",
+          "nEntries": 2,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 231,
+          "question": "How long have I been working in my current role?",
+          "groundTruth": "1 year and 5 months",
+          "nEntries": 1,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 232,
+          "question": "What is the total cost of the car cover and detailing spray I purchased?",
+          "groundTruth": "$140",
+          "nEntries": 4,
+          "answer": "The car cover cost $120 and the detailing spray cost $20, for a total of $140.",
+          "f1": 0.14285714285714288,
+          "verdict": 1
+        },
+        {
+          "idx": 233,
+          "question": "What is the total time it takes I to get ready and commute to work?",
+          "groundTruth": "an hour and a half",
+          "nEntries": 4,
+          "answer": "根据记忆：准备时间约 1 小时（60 分钟），通勤约 30 分钟，总计约 1.5 小时（90 分钟）。",
+          "f1": 0,
+          "verdict": 1
+        },
+        {
+          "idx": 234,
+          "question": "What is the total number of online courses I've completed?",
+          "groundTruth": "20",
+          "nEntries": 4,
+          "answer": "No information available. The memories mention completing 12 courses on Coursera and building a foundation through courses on edX, but they don't give a total number of completed online courses.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 235,
+          "question": "How many years will I be when my friend Rachel gets married?",
+          "groundTruth": "33",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 236,
+          "question": "How many dinner parties have I attended in the past month?",
+          "groundTruth": "three",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 237,
+          "question": "What time did I reach the clinic on Monday?",
+          "groundTruth": "9:00 AM",
+          "nEntries": 3,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 238,
+          "question": "What percentage of leadership positions do women hold in the my company?",
+          "groundTruth": "20%",
+          "nEntries": 3,
+          "answer": "No information available. The memories mention that the company has 100 leadership positions in total, but they do not state how many of those are held by women.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 239,
+          "question": "What is the total number of views on my most popular videos on YouTube and TikTok?",
+          "groundTruth": "1,998",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 240,
+          "question": "How many years older am I than when I graduated from college?",
+          "groundTruth": "7",
+          "nEntries": 1,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 241,
+          "question": "What is the total number of comments on my recent Facebook Live session and my most popular YouTube video?",
+          "groundTruth": "33",
+          "nEntries": 4,
+          "answer": "No information available. 记忆中只提到 Facebook Live 素食食谱直播获得 12 条评论，但没有提到最受欢迎的 YouTube 视频的评论数。",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 242,
+          "question": "What is the total amount I spent on the designer handbag and high-end skincare products?",
+          "groundTruth": "$1,300",
+          "nEntries": 4,
+          "answer": "No information available. 记忆中只提到你花 $800 买了一个 Coach 手袋，没有提到高端护肤品的花费，因此无法计算总额。",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 243,
+          "question": "What is the average GPA of my undergraduate and graduate studies?",
+          "groundTruth": "3.83",
+          "nEntries": 4,
+          "answer": "No information available. 记忆中提到本科毕业于孟买大学、以 First-Class distinction 毕业（另一条提到 83%，相当于 GPA 3.86/4.0），以及硕士毕业于 UIUC、GPA 为 3.8/4.0，但没有给出本科与研究生 GPA 的平均值。",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 244,
+          "question": "What was the page count of the two novels I finished in January and March?",
+          "groundTruth": "856",
+          "nEntries": 3,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 245,
+          "question": "How much have I made from selling eggs this month?",
+          "groundTruth": "$120",
+          "nEntries": 3,
+          "answer": "You've sold 40 dozen eggs this month at $3 per dozen, so you've made $120.",
+          "f1": 0.125,
+          "verdict": 1
+        },
+        {
+          "idx": 246,
+          "question": "How much earlier do I wake up on Fridays compared to other weekdays?",
+          "groundTruth": "30 minutes",
+          "nEntries": 4,
+          "answer": "On Fridays you wake up at 6:00 AM, compared to 6:30 AM on other weekdays — so 30 minutes earlier.",
+          "f1": 0.18181818181818182,
+          "verdict": 1
+        },
+        {
+          "idx": 247,
+          "question": "How many pages do I have left to read in 'Sapiens'?",
+          "groundTruth": "The information provided is not enough. You did not mention how many paged do you have left to read in 'Sapiens'.",
+          "nEntries": 3,
+          "answer": "No information available.",
+          "f1": 0.08695652173913045,
+          "verdict": 1
+        },
+        {
+          "idx": 248,
+          "question": "What is the total cost of my recently purchased headphones and the iPad?",
+          "groundTruth": "The information provided is not enough. You mentioned purchasing a headphone, but you did not mention the iPad.",
+          "nEntries": 4,
+          "answer": "No information available. The memories mention the Sony WH-1000XM4 headphones costing $378, but there is no mention of an iPad or its cost.",
+          "f1": 0.28571428571428575,
+          "verdict": 1
+        },
+        {
+          "idx": 249,
+          "question": "How old will Rachel be when I get married?",
+          "groundTruth": "The information provided is not enough. You did not mention how old Rachel is right now, nor when will you get married.",
+          "nEntries": 4,
+          "answer": "No information available.",
+          "f1": 0.08333333333333333,
+          "verdict": 1
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,3 @@
+=== locomo-semantic-short-k16-lean ===
+$ node benchmarks/run_e2e_bench.mjs --dataset locomo --embeddings benchmarks/embedded/locomo.json --topk 16 --budget 2500 --stride 4 --concurrency 4 --rpm 45 --weights 0.8,0.15,0.1,0.05 --prompt-style short --out benchmarks/embedded/e2e-locomo-semantic-short-k16-lean.json --resume --block-style lean
+

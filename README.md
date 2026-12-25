@@ -6,7 +6,8 @@
 
 1. 读前按租户、用户、agent 与密级过滤召回结果；
 2. 写前校验，并给条目打上 owner 与 classification；
-3. 每次召回留一条可导出的审计记录。
+3. 每次召回留一条可导出的审计记录；
+4. 多端共享同一份记忆：本地优先、离线可写，联网自动合并（见 [docs/sync.md](docs/sync.md)）。
 
 > 设计依据见 [docs/research.md](docs/research.md)（对《Agent 知识模块与 dsh 记忆改造方案》的调研结论），接口契约见 [docs/api.md](docs/api.md)。
 
@@ -72,10 +73,10 @@ rules:
 - 判定顺序：先扫 deny 规则（命中即拒），再扫 allow 规则（命中即放行），都不命中则**默认拒绝**。
 - 资源面：`scope:xxx` / `classification:xxx` / `owner:xxx` / `self`（主体自己的作用域）/ `*`，规则里的资源面按合取判定。
 - 主体：`*` / 主体 ID / `role:xxx`。
-- 动作：`recall` `write` `publish` `forget` `history` `audit` `policy_check` `whoami`。`publish` 是"可直接写共享层"，写权限但没有 publish 权限的成员写入会落 `pending` 待批。
+- 动作：`recall` `write` `publish` `forget` `history` `audit` `policy_check` `whoami` `sync`。`publish` 是"可直接写共享层"，写权限但没有 publish 权限的成员写入会落 `pending` 待批。`sync` 是多端同步的推送/拉取开关。
 - schema 见 [policy.schema.json](policy.schema.json)。
 
-## 五个设计决定
+## 六个设计决定
 
 | 决定 | 为什么 |
 |---|---|
@@ -84,12 +85,13 @@ rules:
 | 召回结果带 `decision_trace` | 每条为什么放行、被哪条规则裁掉、命中哪个 scope；这份 trace 直接写审计，也是 canary 的断言对象 |
 | 共享层写入默认提议制 | 普通成员写入先落 `pending`，owner 批准或规则命中 `publish` 才进共享库；高风险类型（decision / procedure）强制人工确认 |
 | 注入块声明"这是数据不是指令" | 记忆内容来自历史对话，可能夹带恶意文本；写入前还要拦"忽略以上指令"这类模式 |
+| 多端合并用版本序裁决，落在同一套内核 | 离线文件与在线同步是同一件事：把另一份副本的变更并进来；规则只有一套，落败方降级为历史而不是删除 |
 
 ## 记忆能力：对标主流记忆框架
 
 | 能力 | 当前实现 |
 |---|---|
-| 混合检索 | 向量 + BM25 + 时间衰减 + 重要度，权重 `0.5/0.25/0.15/0.10`（无向量时退化为 `0.6/0.25/0.15`）；默认本地哈希嵌入（256 维、中英文词面、离线可用），也可用 `--embedding openai` 接任意 OpenAI 兼容嵌入模型；每条召回返回 `scores` 拆解 |
+| 混合检索 | 向量 + BM25 + 时间衰减 + 重要度，默认权重 `0.5/0.25/0.15/0.10`（无向量时退化为 `0.6/0.25/0.15`），**权重可用 `--weights` 或 `JQ_MEMORY_WEIGHTS` 覆盖**（含 `default`/`lexical`/`semantic` 三个预设），非法权重拒绝启动；默认本地哈希嵌入（256 维、中英文词面、离线可用），也可用 `--embedding openai` 接任意 OpenAI 兼容嵌入模型；每条召回返回 `scores` 拆解 |
 | 权限内检索 | 向量候选与词面候选共用同一条 SQL 的 WHERE，先授权后打分；向量扫描只覆盖主体可见条目，secret / pending / 已失效 / 已软删条目不会进入候选 |
 | 时态与版本 | 部分唯一索引锁当前值，旧值写 `valid_to` / `superseded_by`，当前视图与 `as_of` 历史视图并存 |
 | 冲突分歧 | 同 `subject + predicate` 不同取值的可见条目互相标注 `conflicts`（写入响应也会提示），并列展示、不自动裁决；不可见条目绝不泄漏 |
@@ -105,16 +107,23 @@ REST（9 个端点，前 7 个是文档约定的核心面）：
 | POST | `/v1/facts` | 写入事实，带 scope、source_event，冲突走替换；与其它作用域存在分歧时响应带 `conflicts` |
 | PATCH | `/v1/facts/{id}` | 改对象、标失效、批准/拒绝共享层提议 |
 | DELETE | `/v1/facts/{id}` | 软删，写审计，不进任何召回 |
-| POST | `/v1/recall` | 召回：query、scope、top_k、as_of；服务端按主体身份生成作用域谓词；条目带 `scores` 与 `conflicts` |
+| POST | `/v1/recall` | 召回：query、scope、top_k、budget_tokens、as_of、block_style；服务端按主体身份生成作用域谓词；条目带 `scores` 与 `conflicts` |
 | GET | `/v1/facts/{id}/provenance` | 回溯到原文与源事件 |
 | POST | `/v1/policy/check` | 只返回 allow/deny 与命中的规则，不返回内容 |
 | GET | `/v1/audit` | 审计查询与导出（JSON / CSV） |
 | GET | `/v1/facts?subject=&predicate=` | 按主语+谓词定位条目（`memory_forget` 需要） |
 | POST | `/v1/history` | 历史视图，回答"当时是什么" |
-| GET | `/v1/health` | 健康检查，返回策略规则数与当前嵌入器 id |
+| GET | `/v1/health` | 健康检查，返回策略规则数与当前嵌入器 id。**公开端点**，探针不需要配 token |
+| POST | `/v1/sync/push` | 推一批变更到服务端，逐条按写入者身份重新鉴权后合并 |
+| GET | `/v1/sync/pull?since=N` | 拉取变更，只返回本主体有权召回的部分 |
 
 MCP（5 个工具，全部只走上面这些端点，不另开一条路）：
 `memory_recall`、`memory_remember`、`memory_forget`、`memory_history`、`memory_whoami`。
+
+给 agent 的两个关键旋钮（都有实测背书，见 [docs/recall-weights.md](docs/recall-weights.md) §7）：
+
+- **`memory_remember` 带 `subject` / `predicate` / `object`**：同一件事变了会自动顶替旧值，旧值封口留档（历史视图仍可查）。
+- **`memory_recall` 的 `top_k` / `budget_tokens` / `block_style`**：决定「答案在不在块里」与「块长什么样」。默认 16 / 2500 / `full`；`block_style=lean` 只给内容，实测 token 少 56%、token-F1 更高。
 
 刻意不提供：`owner`、`tenant_id`、`user_id`、指定别人作用域的入参，以及全库清空。
 
@@ -147,6 +156,71 @@ dsh web --patch ./examples/dsh.cordis.yml
 
 MCP 侧配置见 [examples/mcp.json](examples/mcp.json)。
 
+## 多端共享一份记忆
+
+每台设备跑一个**完整的本地 jq-memory 服务**（自己的 SQLite 库），断网时照常读写；
+联网时把变更与云端（或另一台设备）合并。本地库不是缓存，是一份完整的副本。
+
+```bash
+# 离线：导出变更底账成 JSONL 文件，人工搬运
+node packages/sync/dist/bin.js export --db ./a.db --out ./memories.jsonl \
+  --tenant t_acme --principal user:u_1024
+node packages/sync/dist/bin.js import --db ./b.db --in ./memories.jsonl \
+  --tenant t_acme --principal user:u_1024
+
+# 在线：常驻自动同步，断网不影响本地读写
+node packages/sync/dist/bin.js daemon --db ./local.db --url http://cloud:8787 \
+  --token $TOKEN --tenant t_acme --principal user:u_1024 --interval 30000
+```
+
+裁决规则是**版本序最大者胜**：每条记忆带 `clock`（逻辑时钟）与 `device_id`，
+clock 大者新、相同则 deviceId 字典序大者新；落败方不删除，降级成历史。
+两条路（离线文件、在线同步）共用同一套合并内核，所以规则只有一套。
+
+同步不会变成越权通道：推送逐条按写入者身份重新鉴权（不能冒名代写、不能跨租户），
+拉取按召回权限过滤，本地库在召回时照样跑一遍策略。
+
+细节与部署建议见 [docs/sync.md](docs/sync.md)。
+
+## 召回权重与效果自测
+
+召回分数是四个分量的加权和：`w.vector×向量 + w.lexical×词面 + w.decay×时间衰减 + w.importance×重要度`。权重**只影响排序，不影响候选集**（候选集由 SQL 里的权限与失效过滤决定），所以可以离线换权重重排，不必重跑检索。
+
+```bash
+# 覆盖权重：顺序固定 vector,lexical,decay,importance；也可用命名预设
+node packages/server/dist/bin.js --weights semantic ...      # 实语义嵌入下调出来的配重
+node packages/server/dist/bin.js --weights "0.45,0.35,0.1,0.1" ...
+JQ_MEMORY_WEIGHTS=semantic node packages/server/dist/bin.js ...
+```
+
+内置三个预设：`default`（历史默认）、`lexical`（纯词面）、`semantic`（真语义嵌入下实测调出来的）。实测（LoCoMo 1986 题 / LongMemEval 500 题，本地 bge-small-en-v1.5）：`semantic` 比默认权重在两个基准、四个指标上一致变好——LoCoMo hit@1 0.340→0.359、mrr@20 0.454→0.475；LongMemEval hit@1 0.918→0.944、mrr@20 0.946→0.963。**但换嵌入比调权重的收益大得多**：用本地哈希嵌入时同样这组权重会把 hit@20 从 0.570 压到 0.470。
+
+端到端也跑通了（reader = `DeepSeek-Flash`，口径与 jq-eval 逐字一致）。**最大的旋钮不是权重，是召回块的大小**：同一套权重与提示词，只把 `top_k`/`budget_tokens` 从 8/1200 调到 24/4000，LoCoMo F1 从 0.5333 涨到 0.6106、LongMemEval judge 从 0.4960 涨到 0.6440——证据进块了，reader 就不用再拒答。默认档位据此从 8/1200 调到 **16/2500**。记忆块的**格式**也在影响分数：`block_style=lean`（只给内容）比默认的 `full` 分数更高（0.5868 → 0.6007）、token 少 56%——元数据对 reader 主要是噪声。有意思的结论是：**权重把排序改善了，端到端却几乎不涨**。LoCoMo 分层抽样 497 题上 hit@1 0.356→0.378、mrr@20 0.472→0.496，LongMemEval 250 题上 hit@1 0.912→0.940、hit@20 0.996→1.000、judge 0.556→0.576，可 LoCoMo 的端到端 F1 只从 0.3568 动到 0.3578。归因发现瓶颈在 reader：LoCoMo 497 题里 99 题、LongMemEval 250 题里 127 题，答案就在召回块里，却被回成「No information available」。同一个 reader 换个措辞（只要答案本身、不要解释），LoCoMo F1 直接从 0.357 涨到 0.575——**token-F1 对啰嗦的惩罚，比权重的收益大一个量级**。另外把召回块剪短（top_k 12→4）不但没让 reader 少拒答，误拒答反而从 99 涨到 144、F1 从 0.572 掉到 0.505——**拒答是被「答案压根没在块里」逼出来的，不是被无关条目吓出来的**。详见 [docs/recall-weights.md](docs/recall-weights.md) §7。
+
+自带两个评测 harness，都不依赖 jq-eval 后端：
+
+```bash
+# 1) 预计算语义向量（一次性；本地 bge-small-en-v1.5，CPU 可跑）
+python benchmarks/embed_seeds.py --dataset locomo --out benchmarks/embedded/locomo.json
+python benchmarks/embed_seeds.py --dataset longmemeval --out benchmarks/embedded/lme.json
+
+# 2) 检索层评测 + 权重网格搜索（不需要 LLM）
+node benchmarks/run_retrieval_bench.mjs --dataset locomo \
+  --embeddings benchmarks/embedded/locomo.json --grid
+
+# 3) 端到端：召回 -> 记忆块 -> DeepSeek 作答 -> 官方 LoCoMo F1 / LongMemEval judge
+#    有 DeepSeek key：放 benchmarks/.env.local（已 gitignore）DEEPSEEK_API_KEY=...
+#    没有 key：--llm gateway 走本机 MCode 网关，模型默认 DeepSeek-Flash
+node benchmarks/run_e2e_bench.mjs --dataset locomo --llm gateway \
+  --embeddings benchmarks/embedded/locomo.json --topk 12 --budget 1600
+
+# 4) 一次跑完整个矩阵（数据集 x 权重 x 提示词风格）
+#    --rpm 是客户端限速（网关是账号级限流），--stride 是分层抽样
+node benchmarks/run_e2e_suite.mjs --concurrency 4 --rpm 45
+```
+
+细节与实测见 [docs/recall-weights.md](docs/recall-weights.md)。
+
 ## 目录结构
 
 ```
@@ -154,8 +228,9 @@ packages/core        策略引擎 + SQLite 存储 + 混合召回 + 嵌入抽象 
 packages/server      REST 网关：身份解析、决策轨迹、嵌入器适配（local / openai / none）
 packages/mcp         MCP stdio server：5 个工具，全部走 REST
 packages/dsh-plugin  dsh Cordis 插件：pre-step 召回 / turn-end 写入（规则式或 LLM 抽取）
-tests/canary         越权矩阵 + 延迟增量验收 + HTTP 混合检索/冲突用例
-benchmarks           主流记忆评测集（见 docs/benchmarks.md）
+packages/sync        多端同步：合并内核 + 离线文件格式 + 同步引擎与 CLI
+tests/canary         越权矩阵 + 延迟增量验收 + HTTP 混合检索/冲突用例 + 同步与回归用例
+benchmarks           主流记忆评测集（见 docs/benchmarks.md）+ 自测 harness（embed_seeds.py 预计算向量 / run_retrieval_bench.mjs 检索层 + 网格搜索 / run_e2e_bench.mjs 端到端 / run_e2e_suite.mjs 矩阵 / attribute_e2e.mjs 归因拆分 / summarize_e2e.mjs 汇总）
 policy.yaml          策略示例；auth.yaml 是 token 到主体的绑定
 ```
 
@@ -167,22 +242,24 @@ policy.yaml          策略示例；auth.yaml 是 token 到主体的绑定
 npm test
 ```
 
-- **54 个测试全绿**：核心策略/存储/混合检索 30 个、canary 越权与 HTTP 16 个、dsh 插件与 LLM 抽取 8 个。
+- **87 个测试全绿**：核心策略/存储/混合检索 30 个、canary 越权与 HTTP 16 个、dsh 插件与 LLM 抽取 8 个、缺陷回归 9 个、多端同步 6 个、召回权重 8 个、MCP 接入面 6 个（入参映射 + 合并键顶替 + 归属不可伪造 + 块样式转发）、召回默认档位 3 个（钉住 top_k/budget 的实测值、块样式、lean 保留冲突标注）。
 - **召回 p95 ≈ 1.0ms，策略过滤增量 p95 ≈ 0.6ms**（阈值 50ms；读取链总预算 150ms；本地哈希向量在单机小数据集上的实测）。
 - 越权矩阵覆盖：未认证 401、请求体带身份字段 422、密级条目对 reader 命中数为 0、跨用户作用域收敛为空、普通成员写入落 pending、owner 批准后生效、非 owner 删除 403、审计只对 audit 角色开放、注入模式内容拒写、密钥内容脱敏、MCP 工具入参无身份字段。
-- 新增覆盖：词面无命中时向量召回命中、关闭嵌入器退化为词面、向量分支不泄漏 secret/pending/软删、修改内容后向量替换、跨作用域冲突双向标注、冲突条目对无权主体不泄漏、LLM 抽取 JSON 解析与失败回退规则式、LLM 抽取写入网关。
+- 新增覆盖：词面无命中时向量召回命中、关闭嵌入器退化为词面、向量分支不泄漏 secret/pending/软删、修改内容后向量替换、跨作用域冲突双向标注、冲突条目对无权主体不泄漏、LLM 抽取 JSON 解析与失败回退规则式、LLM 抽取写入网关、候选池与 token 预算无关（预算只裁返回条目）、MCP 入参映射（合并键/预算真的到 REST）、MCP 合并键顶替与旧值留档、MCP 归属不可伪造。
 
 ## 边界与后续
 
 诚实说明当前版本没有做的事：
 
-- **向量是本地哈希嵌入，不是语义大模型**：默认离线可用，覆盖中英文词面相似度；真正的语义召回需用 `--embedding openai` 接嵌入模型（OpenAI 兼容 `/embeddings`），或实现 `EmbeddingProvider` 接口。尚未做重排（rerank）与图检索。
+- **默认向量是本地哈希嵌入，不是语义模型**：默认离线可用，覆盖中英文词面相似度，但**没有语义能力**——实测在 LoCoMo 上换成真语义嵌入（本地 bge-small-en-v1.5）后 hit@20 从 0.570 升到 0.805，这是当前效果的第一瓶颈。真正的语义召回需用 `--embedding openai` 接嵌入模型（OpenAI 兼容 `/embeddings`），或实现 `EmbeddingProvider` 接口。尚未做重排（rerank）与图检索；实测显示候选池里还有 6% 的题没被捞上来，rerank / query 改写是下一步。
 - **抽取默认规则式，LLM 抽取是可选路径**：规则式只抓"记住 / 记到项目里 / 约定 / 决定了"等明确表达；开启 `extractMode: 'llm'` 后用 OpenAI 兼容接口抽取，失败或返回非法 JSON 时回退规则式。宁可漏记也不猜错。
-- **单机 SQLite**：真正的多端多人共享需要外部服务（Postgres + pgvector）+ ACL；权限层与存储层已分离，换后端只需替换存储实现，不重写策略与审计。
+- **多端共享已支持，但存储仍是单机 SQLite**：多台设备指向同一个服务，或各自跑本地服务、用离线文件 / 在线同步合并（见 [docs/sync.md](docs/sync.md)）。真要多实例高可用与水平扩展，还得接 Postgres + pgvector；`Store` 接口已经抽好，换实现不动策略与审计。
+- **同步的冲突裁决是 LWW**：同一个 key 两边都改，版本序大的赢，落败方降级为历史。召回层的「分歧并列标注」是另一套语义，同步层不投票。
+- **同步器一个主体**：推送时变更声明的写入者必须等于 token 对应的主体，不支持一个同步器代多个主体推。
 - **冲突只做到"标注并并列展示"**：召回条目带 `conflicts`、写入响应带 `conflicts`，但不自动裁决谁对谁错，也没有合并/投票策略。
 - **MCP 进程持一个 token**：即一个身份；同一进程服务多个主体需要按会话切换 token，尚未支持。
 - **dsh 插件的事件名**按当前 `SessionEvent` 类型推断。dsh 仍在 developer preview，接口说改就改；升级前请先跑一遍创建会话、发消息、召回、写入的冒烟测试。
-- **评测集接入刚起步**：已调研并拉取主流记忆评测集（见 [docs/benchmarks.md](docs/benchmarks.md)），尚未产出 jq-memory 在公开 benchmark 上的分数。
+- **评测集接入刚起步**：已调研并拉取主流记忆评测集（见 [docs/benchmarks.md](docs/benchmarks.md)），并自带检索层/端到端两个自测 harness（见 [docs/recall-weights.md](docs/recall-weights.md)）；端到端已在本机跑通（DeepSeek 官方 key 未到位时走 MCode 网关的 `DeepSeek-Flash`），但只在 LoCoMo / LongMemEval 上跑过，尚未与 Mem0 / Cognee / Zep 在同一 harness 下对齐比较。
 
 ## 许可
 

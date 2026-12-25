@@ -1,0 +1,93 @@
+{
+  "provider": {
+    "kind": "gateway",
+    "model": "DeepSeek-Flash",
+    "judgeModel": "DeepSeek-Flash"
+  },
+  "weights": {
+    "vector": 0.5,
+    "lexical": 0.25,
+    "decay": 0.15,
+    "importance": 0.1
+  },
+  "topK": 12,
+  "budget": 1600,
+  "datasets": {
+    "longmemeval": {
+      "n": 5,
+      "retrieval": {
+        "agg": {
+          "1": {
+            "hit": 5,
+            "recall": 2.333333333333333,
+            "mrr": 5,
+            "n": 5
+          },
+          "5": {
+            "hit": 5,
+            "recall": 4.666666666666666,
+            "mrr": 5,
+            "n": 5
+          },
+          "10": {
+            "hit": 5,
+            "recall": 4.666666666666666,
+            "mrr": 5,
+            "n": 5
+          }
+        },
+        "byType": {}
+      },
+      "f1": 0.13691756272401434,
+      "judge": 0.4,
+      "tokens": 8403,
+      "items": [
+        {
+          "idx": 0,
+          "question": "What was the first issue I had with my new car after its first service?",
+          "groundTruth": "GPS system not functioning correctly",
+          "nEntries": 6,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 1,
+          "question": "Which event did I attend first, the 'Effective Time Management' workshop or the 'Data Analysis using Python' webinar?",
+          "groundTruth": "'Data Analysis using Python' webinar",
+          "nEntries": 4,
+          "answer": "No information available. The memories mention the \"Effective Time Management\" workshop, but there is no mention of a \"Data Analysis using Python\" webinar or any attendance at one.",
+          "f1": 0.33333333333333337,
+          "verdict": 0
+        },
+        {
+          "idx": 2,
+          "question": "Which vehicle did I take care of first in February, the bike or the car?",
+          "groundTruth": "bike",
+          "nEntries": 7,
+          "answer": "No information available.",
+          "f1": 0,
+          "verdict": 0
+        },
+        {
+          "idx": 3,
+          "question": "Which device did I got first, the Samsung Galaxy S22 or the Dell XPS 13?",
+          "groundTruth": "Samsung Galaxy S22",
+          "nEntries": 5,
+          "answer": "根据记忆，Samsung Galaxy S22 是先在 2 月 20 日于商场 Best Buy 购买的；Dell XPS 13 是 1 月 28 日预订、2 月 25 日到货的。因此，你**先拿到的是 Samsung Galaxy S22**。",
+          "f1": 0.2222222222222222,
+          "verdict": 1
+        },
+        {
+          "idx": 4,
+          "question": "How many days before the team meeting I was preparing for did I attend the workshop on 'Effective Communication in the Workplace'?",
+          "groundTruth": "7 days. 8 days (including the last day) is also acceptable.",
+          "nEntries": 4,
+          "answer": "The workshop was on January 10th, and the team meeting was on January 17th — so you attended the workshop **7 days before** the meeting.",
+          "f1": 0.12903225806451613,
+          "verdict": 1
+        }
+      ]
+    }
+  }
+}

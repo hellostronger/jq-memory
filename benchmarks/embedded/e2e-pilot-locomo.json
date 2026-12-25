@@ -1,0 +1,208 @@
+{
+  "provider": {
+    "kind": "gateway",
+    "model": "DeepSeek-Flash",
+    "judgeModel": "DeepSeek-Flash"
+  },
+  "weights": {
+    "vector": 0.5,
+    "lexical": 0.25,
+    "decay": 0.15,
+    "importance": 0.1
+  },
+  "topK": 12,
+  "budget": 1600,
+  "datasets": {
+    "locomo": {
+      "n": 20,
+      "retrieval": {
+        "agg": {
+          "1": {
+            "hit": 5,
+            "recall": 5,
+            "mrr": 5,
+            "n": 20
+          },
+          "5": {
+            "hit": 12,
+            "recall": 9.916666666666666,
+            "mrr": 7.733333333333333,
+            "n": 20
+          },
+          "10": {
+            "hit": 16,
+            "recall": 13.25,
+            "mrr": 8.285714285714285,
+            "n": 20
+          }
+        },
+        "byType": {}
+      },
+      "f1": 0.156432443673823,
+      "judge": null,
+      "tokens": 30198,
+      "items": [
+        {
+          "idx": 0,
+          "question": "When did Caroline go to the LGBTQ support group?",
+          "groundTruth": "7 May 2023",
+          "nEntries": 12,
+          "answer": "Caroline went to the LGBTQ support group on 8 May 2023.",
+          "f1": 0.30769230769230765
+        },
+        {
+          "idx": 1,
+          "question": "When did Melanie paint a sunrise?",
+          "groundTruth": "2022",
+          "nEntries": 12,
+          "answer": "Melanie said she painted a lake sunrise last year, in a message dated 8 May 2023.",
+          "f1": 0
+        },
+        {
+          "idx": 2,
+          "question": "What fields would Caroline be likely to pursue in her educaton?",
+          "groundTruth": "Psychology, counseling certification",
+          "nEntries": 12,
+          "answer": "Caroline would likely pursue counseling or mental health fields in her education.",
+          "f1": 0.13333333333333333
+        },
+        {
+          "idx": 3,
+          "question": "What did Caroline research?",
+          "groundTruth": "Adoption agencies",
+          "nEntries": 12,
+          "answer": "Caroline researched adoption agencies — she said it's been a dream to have a family and give a loving home to kids who need it.",
+          "f1": 0.16666666666666669
+        },
+        {
+          "idx": 4,
+          "question": "What is Caroline's identity?",
+          "groundTruth": "Transgender woman",
+          "nEntries": 12,
+          "answer": "Caroline is transgender — she describes her art as expressing her trans experience and her way of showing her story and helping people understand the trans community.",
+          "f1": 0.07142857142857144
+        },
+        {
+          "idx": 5,
+          "question": "When did Melanie run a charity race?",
+          "groundTruth": "The sunday before 25 May 2023",
+          "nEntries": 12,
+          "answer": "Melanie ran a charity race for mental health last Saturday, as mentioned on 25 May, 2023 — so that would be Saturday, 20 May, 2023.",
+          "f1": 0.20689655172413793
+        },
+        {
+          "idx": 6,
+          "question": "When is Melanie planning on going camping?",
+          "groundTruth": "June 2023",
+          "nEntries": 12,
+          "answer": "Melanie said in May 2023 that they were thinking about going camping next month, so she was planning on going camping in June 2023.",
+          "f1": 0.15384615384615385
+        },
+        {
+          "idx": 7,
+          "question": "What is Caroline's relationship status?",
+          "groundTruth": "Single",
+          "nEntries": 12,
+          "answer": "No information available.",
+          "f1": 0
+        },
+        {
+          "idx": 8,
+          "question": "When did Caroline give a speech at a school?",
+          "groundTruth": "The week before 9 June 2023",
+          "nEntries": 12,
+          "answer": "Caroline mentioned her school event in a message on 9 June 2023, saying it happened “last week.” So the speech was given around late May/early June 2023.",
+          "f1": 0.19999999999999998
+        },
+        {
+          "idx": 9,
+          "question": "When did Caroline meet up with her friends, family, and mentors?",
+          "groundTruth": "The week before 9 June 2023",
+          "nEntries": 12,
+          "answer": "Caroline mentioned the photo was from when they met up \"last week,\" in a message sent on 9 June 2023 — so the meetup was around the week before 9 June 2023.",
+          "f1": 0.30303030303030304
+        },
+        {
+          "idx": 10,
+          "question": "How long has Caroline had her current group of friends for?",
+          "groundTruth": "4 years",
+          "nEntries": 12,
+          "answer": "Caroline has known her current group of friends for 4 years, since she moved from her home country.",
+          "f1": 0.19999999999999998
+        },
+        {
+          "idx": 11,
+          "question": "Where did Caroline move from 4 years ago?",
+          "groundTruth": "Sweden",
+          "nEntries": 12,
+          "answer": "No information available.",
+          "f1": 0
+        },
+        {
+          "idx": 12,
+          "question": "How long ago was Caroline's 18th birthday?",
+          "groundTruth": "10 years ago",
+          "nEntries": 12,
+          "answer": "No information available.",
+          "f1": 0
+        },
+        {
+          "idx": 13,
+          "question": "What career path has Caroline decided to persue?",
+          "groundTruth": "counseling or mental health for Transgender people",
+          "nEntries": 12,
+          "answer": "Caroline has been looking into counseling and mental health as a career path, motivated by her own mental health struggles and the support she received. She wants to help others going through similar experiences.",
+          "f1": 0.15384615384615383
+        },
+        {
+          "idx": 14,
+          "question": "Would Caroline still want to pursue counseling as a career if she hadn't received support growing up?",
+          "groundTruth": "Likely no",
+          "nEntries": 12,
+          "answer": "No information available.",
+          "f1": 0.4
+        },
+        {
+          "idx": 15,
+          "question": "What activities does Melanie partake in?",
+          "groundTruth": "pottery, camping, painting, swimming",
+          "nEntries": 12,
+          "answer": "Melanie 参与的活动包括：上陶艺课（pottery class）、与家人一起玩游戏、吃美食和聚会，以及和家人一起在山里徒步、探索森林、露营（围绕故事、篝火和自然）。",
+          "f1": 0
+        },
+        {
+          "idx": 16,
+          "question": "When did Melanie sign up for a pottery class?",
+          "groundTruth": "2 July 2023",
+          "nEntries": 12,
+          "answer": "Melanie signed up for a pottery class on 2 July 2023 (she said “I just signed up for a pottery class yesterday” on 3 July 2023).",
+          "f1": 0.2222222222222222
+        },
+        {
+          "idx": 17,
+          "question": "When is Caroline going to the transgender conference?",
+          "groundTruth": "July 2023",
+          "nEntries": 12,
+          "answer": "Caroline said she was going to a transgender conference \"this month\" in her message on 3 July 2023, so she was going that month (July 2023).",
+          "f1": 0.14814814814814814
+        },
+        {
+          "idx": 18,
+          "question": "Where has Melanie camped?",
+          "groundTruth": "beach, mountains, forest",
+          "nEntries": 12,
+          "answer": "Melanie has camped in the mountains, at the beach, and in the forest.",
+          "f1": 0.4615384615384615
+        },
+        {
+          "idx": 19,
+          "question": "What do Melanie's kids like?",
+          "groundTruth": "dinosaurs, nature",
+          "nEntries": 12,
+          "answer": "No information available.",
+          "f1": 0
+        }
+      ]
+    }
+  }
+}

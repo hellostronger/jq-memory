@@ -1,0 +1,21 @@
+=== lme-semantic-jqeval ===
+$ node benchmarks/run_e2e_bench.mjs --dataset longmemeval --embeddings benchmarks/embedded/lme.json --topk 12 --budget 1600 --concurrency 4 --rpm 45 --stride 2 --weights 0.8,0.15,0.1,0.05 --prompt-style jqeval --out benchmarks/embedded/e2e-lme-semantic-jqeval.json --resume --distractors 5
+
+(node:50000) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+接入 gateway  reader=DeepSeek-Flash  judge=DeepSeek-Flash
+嵌入 bench-embed:D:\jq-memory\benchmarks\models\bge-small-en-v1.5
+权重 {"vector":0.8,"lexical":0.15,"decay":0.1,"importance":0.05}  top_k=12  budget=1600  提示词=jqeval  限速=45 RPM
+
+=== longmemeval(+干扰项×5) ===
+题目 250  写入 32880  拒写 0
+检索层 k= 1 hit=0.936 recall=0.597 mrr=0.936  |  k= 5 hit=0.988 recall=0.902 mrr=0.959  |  k=10 hit=0.988 recall=0.929 mrr=0.959
+待作答 250 题（复用 0 题）
+端到端 locomo_f1 = 0.1497  (n=250)
+端到端 memory_judge = 0.5760  (yes=144/250  解析失败=0)
+空召回 0 题；LLM token 合计约 432947
+本集耗时 687.5s
+
+明细已写入 benchmarks/embedded/e2e-lme-semantic-jqeval.json
+
+exit=0 688.1s

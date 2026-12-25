@@ -1,0 +1,20 @@
+=== locomo-default-short ===
+$ node benchmarks/run_e2e_bench.mjs --dataset locomo --embeddings benchmarks/embedded/locomo.json --topk 12 --budget 1600 --concurrency 4 --rpm 45 --stride 4 --weights 0.5,0.25,0.15,0.1 --prompt-style short --out benchmarks/embedded/e2e-locomo-default-short.json --resume
+
+(node:32672) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+接入 gateway  reader=DeepSeek-Flash  judge=DeepSeek-Flash
+嵌入 bench-embed:D:\jq-memory\benchmarks\models\bge-small-en-v1.5
+权重 {"vector":0.5,"lexical":0.25,"decay":0.15,"importance":0.1}  top_k=12  budget=1600  提示词=short  限速=45 RPM
+
+=== locomo ===
+题目 497  写入 5882  拒写 0
+检索层 k= 1 hit=0.350 recall=0.318 mrr=0.350  |  k= 5 hit=0.610 recall=0.551 mrr=0.447  |  k=10 hit=0.688 recall=0.628 mrr=0.458
+待作答 497 题（复用 0 题）
+端到端 locomo_f1 = 0.5746  (n=497)
+空召回 0 题；LLM token 合计约 733142
+本集耗时 759.2s
+
+明细已写入 benchmarks/embedded/e2e-locomo-default-short.json
+
+exit=0 759.6s

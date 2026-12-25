@@ -319,8 +319,8 @@ if (withF1.length) {
   push('|---|---|---|---|')
   for (const n of withF1) {
     const its = itemsOf(n)
-    const hit = its.filter((it) => it.hitTop && typeof it.f1 === 'number')
-    const miss = its.filter((it) => !it.hitTop && typeof it.f1 === 'number')
+    const hit = its.filter((it) => flagOf(it, 'hitTop') && typeof it.f1 === 'number')
+    const miss = its.filter((it) => !flagOf(it, 'hitTop') && typeof it.f1 === 'number')
     const avg = (xs) => (xs.length ? xs.reduce((s, x) => s + (x.f1 ?? 0), 0) / xs.length : 0)
     push('| ' + n + ' | 证据进块 | ' + hit.length + ' | ' + avg(hit).toFixed(4) + ' |')
     push('| ' + n + ' | 证据没进块 | ' + miss.length + ' | ' + avg(miss).toFixed(4) + ' |')
@@ -329,6 +329,22 @@ if (withF1.length) {
   push()
   push('> 读法：检索层多命中一题，端到端大约能多拿这么多 F1；把这个差乘以两系统的命中率差，' +
     '「检索优势」理论上能换来的端到端收益，再和 6.2 的噪声地板比。')
+  push()
+  push('### 6.4 按题型拆的桥接：为什么总体差值这么小')
+  push()
+  push('| 题型 | 进块题数 | 进块 F1 | 没进块题数 | 没进块 F1 | 差值 |')
+  push('|---|---|---|---|---|---|')
+  for (const ty of types) {
+    const its = itemsOf(BASE)
+    const hit = its.filter((it) => it.type === ty && flagOf(it, 'hitTop') && typeof it.f1 === 'number')
+    const miss = its.filter((it) => it.type === ty && !flagOf(it, 'hitTop') && typeof it.f1 === 'number')
+    const avg = (xs) => (xs.length ? xs.reduce((s, x) => s + (x.f1 ?? 0), 0) / xs.length : 0)
+    push('| ' + ty + ' | ' + hit.length + ' | ' + avg(hit).toFixed(4) + ' | ' + miss.length + ' | ' + avg(miss).toFixed(4) + ' | ' + (avg(hit) - avg(miss)).toFixed(4) + ' |')
+  }
+  push()
+  push('> adversarial 题的标准答案本身就是「No information available」，' +
+    '它天然落在「没进块」那一组且分数很高，把桥接差值往回拉；' +
+    '所以看桥接要按题型拆开，别只看总体那一行。')
   push()
 }
 

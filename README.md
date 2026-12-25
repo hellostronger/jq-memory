@@ -249,7 +249,10 @@ node benchmarks/run_head2head_bench.mjs --dataset locomo \
 >
 > **对照结论（全量 1986 题，配对检验）**：对纯向量对手（mem0 1.0.0 / LangGraph Store）
 > jq-memory 检索层确定性领先（McNemar p < 1e-6）；**对 mem0 2.2.1（语义 + BM25 混合）则是打平**
-> （hit@5 / hit@10 / hit@20 / 块内命中全部落在打平区间）。端到端差距仍在 reader 噪声地板以内。
+> （hit@5 / hit@10 / hit@20 / 块内命中全部落在打平区间）。
+> 端到端（397 题）三者 F1 差 ≤ 0.0015，噪声地板 ±0.0139——**打平**；
+> 根因不是「reader 不行」，而是端到端总分把「该答的题」和「该拒答的题」混在一起平均：
+> 按题型拆开，在该答的题型上证据进块能带来 +0.09 ~ +0.30 的 F1 提升。
 > 细节、题型拆解与诚实边界见 [docs/comparison.md](docs/comparison.md) §九。
 
 细节与实测见 [docs/recall-weights.md](docs/recall-weights.md)。

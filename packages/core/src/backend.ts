@@ -192,6 +192,8 @@ export class MemoryBackend {
     const decision = evaluate(this.policy, principal, 'write', {
       scope: scope.key,
       classification,
+      // 写入者就是属主：owner 面（如 owner:self）在写入判定里要看得见属主
+      owner: principal.id,
     })
     if (decision.effect !== 'allow') {
       this.audit({ principal, action: 'write', scope: scope.key, decision })
@@ -216,6 +218,7 @@ export class MemoryBackend {
       const publish = evaluate(this.policy, principal, 'publish', {
         scope: scope.key,
         classification,
+        owner: principal.id,
       })
       const highRisk = input.kind === 'decision' || input.kind === 'procedure'
       if (publish.effect !== 'allow' || highRisk) status = 'pending'
@@ -339,6 +342,7 @@ export class MemoryBackend {
       const decision = evaluate(this.policy, principal, 'recall', {
         scope: other.scope,
         classification: other.classification,
+        owner: other.owner,
       })
       if (decision.effect !== 'allow') continue
       const otherValue = other.object ?? other.content
@@ -370,6 +374,7 @@ export class MemoryBackend {
     const decision = evaluate(this.policy, principal, action, {
       scope: fact.scope,
       classification: patch.classification ?? fact.classification,
+      owner: fact.owner,
     })
     if (decision.effect !== 'allow') {
       this.audit({ principal, action, scope: fact.scope, decision })
@@ -430,6 +435,7 @@ export class MemoryBackend {
     const decision = evaluate(this.policy, principal, 'forget', {
       scope: fact.scope,
       classification: fact.classification,
+      owner: fact.owner,
     })
     const isOwner = fact.owner === principal.id
     const isAdmin = principal.roles.includes('admin')
@@ -491,6 +497,7 @@ export class MemoryBackend {
         const decision = evaluate(this.policy, principal, 'history', {
           scope: fact.scope,
           classification: fact.classification,
+          owner: fact.owner,
         })
         if (decision.effect !== 'allow') {
           trace.push({
@@ -532,6 +539,7 @@ export class MemoryBackend {
     const decision = evaluate(this.policy, principal, 'recall', {
       scope: found.fact.scope,
       classification: found.fact.classification,
+      owner: found.fact.owner,
     })
     if (decision.effect !== 'allow') {
       this.audit({ principal, action: 'provenance', scope: found.fact.scope, decision })
@@ -583,6 +591,7 @@ export class MemoryBackend {
       const decision = evaluate(this.policy, pusher, 'write', {
         scope: scope.key,
         classification: record.fact!.classification,
+        owner: pusher.id,
       })
       if (decision.effect !== 'allow') {
         out.push({ outcome: 'skipped', factId: record.factId, reason: '没有写权限: ' + decision.reason })
@@ -633,6 +642,7 @@ export class MemoryBackend {
       const decision = evaluate(this.policy, principal, 'recall', {
         scope: scope.key,
         classification: record.fact!.classification,
+        owner: record.fact!.owner,
       })
       if (decision.effect === 'allow') out.push(record)
     }

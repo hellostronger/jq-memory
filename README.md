@@ -141,10 +141,17 @@ MCP（5 个工具，全部只走上面这些端点，不另开一条路）：
       config:
         baseUrl: 'http://127.0.0.1:8787'
         token: '${JQ_MEMORY_TOKEN}'
-        budgetTokens: 1200
-        topK: 8
+        # 注入预算与召回条数：实测档位 16/2500（见 docs/recall-weights.md §7.6）
+        budgetTokens: 2500
+        topK: 16
         userScope: 'user:u_1024'
         projectScope: 'project:jq-memory'
+        # 会话层：{sessionId} 会被当前 dsh 会话 id 替换。
+        # 策略里要有 scope:session:* + owner:self 的规则才能读写（policy.yaml 里已经带了）；
+        # 没配这一项时，会话级内容会被跳过，而不是落进个人层。
+        sessionScope: 'session:{sessionId}'
+        # 会话层记忆的有效期；不配就不过期
+        # sessionTtlMs: 86400000
         # 可选：LLM 抽取（不填默认规则式；失败自动回退规则式）
         # extractMode: 'llm'
         # llmBaseUrl: 'https://api.openai.com/v1'
@@ -155,6 +162,20 @@ MCP（5 个工具，全部只走上面这些端点，不另开一条路）：
 dsh plugin --profile web add ./packages/dsh-plugin
 dsh web --patch ./examples/dsh.cordis.yml
 ```
+
+**记忆范围谁说了算**：三层，都不在 agent 手里 ——
+
+1. **身份**：`token` → auth.yaml → principal（角色）。token 只在服务端，请求体里不能自称。
+2. **能读什么**：policy.yaml 的规则。服务端把策略推成「作用域 → 允许密级」的谓词，
+   客户端传的 scope 只是**请求**，与可读集合取交集，交集空即拒。
+3. **写到哪里**：插件的 `userScope` / `projectScope` / `sessionScope`。
+
+写入门禁同样在服务端：共享作用域（project/team）且主体没有 `publish` 权限 → 落 `pending`；
+会话层不落待批（本来就是临时的）；`kind` 是 `decision`/`procedure` 的即使 owner 写也待批。
+
+会话层靠策略里的 `scope:session:*` + `owner:self` 隔离：`owner:self` 是动态面
+（条目属主 == 当前主体），一条规则对所有主体生效。少了 `owner` 那一半，
+前缀通配会让所有主体读到所有会话的记忆（实测串味）。详见 [docs/design.md](docs/design.md) §8.7。
 
 MCP 侧配置见 [examples/mcp.json](examples/mcp.json)。
 

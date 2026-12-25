@@ -11,3 +11,9 @@
         topK: 16
         userScope: 'user:u_1024'
         projectScope: 'project:jq-memory'
+        # 会话层：{sessionId} 会被当前 dsh 会话 id 替换。
+        # 策略里要有 scope:session:* + owner:self 的规则才能读写，
+        # 否则抽取器遇到会话级内容会跳过这条（宁可漏记也不要把临时的永久记下）。
+        sessionScope: 'session:{sessionId}'
+        # 会话层记忆的有效期；不配就不过期（作用域键本身已经隔离）
+        # sessionTtlMs: 86400000

@@ -128,6 +128,10 @@ export function facetMatches(
     case 'classification':
       return target.classification === value
     case 'owner':
+      // owner:self = 条目属主就是当前主体。
+      // 这是个动态面：会话层这类「每个主体一套作用域键」的场景，
+      // 不然得给每个主体写一条规则。
+      if (value === 'self') return Boolean(principal) && target.owner === principal!.id
       return target.owner === value
     default:
       return false
@@ -279,9 +283,17 @@ export function computeScopePermissions(
       addWildcard(classes)
       continue
     }
+    // owner 面是逐条属性，SQL 谓词表达不了：
+    // - 同时有 scope/密级面时，scope 部分照常进 SQL（作为超集候选），
+    //   owner 部分交给逐条复核精确判定（SQL 过滤是超集，复核才是精确的）；
+    // - 只有 owner 面时，SQL 必须先放行全部密级，
+    //   否则条目在候选集阶段就被挡掉，永远走不到逐条复核。
+    let ownerFacet = false
+    let otherFacet = false
     for (const entry of resources) {
       if (entry === '*') {
         addWildcard(classes)
+        otherFacet = true
         continue
       }
       const sep = entry.indexOf(':')
@@ -289,14 +301,20 @@ export function computeScopePermissions(
       const value = sep < 0 ? '' : entry.slice(sep + 1)
       if (entry === 'self') {
         if (principal.kind === 'user') addScope(principal.id, classes)
+        otherFacet = true
       } else if (kind === 'scope') {
         if (value === '*') addWildcard(classes)
         else if (value.endsWith('*')) addPrefix(value.slice(0, -1), classes)
         else addScope(value, classes)
+        otherFacet = true
       } else if (kind === 'classification') {
         addWildcard([value as Classification])
+        otherFacet = true
+      } else if (kind === 'owner') {
+        ownerFacet = true
       }
     }
+    if (ownerFacet && !otherFacet) addWildcard(classes)
   }
 
   for (const rule of policy.rules) {
@@ -307,6 +325,10 @@ export function computeScopePermissions(
       denyAll = true
       continue
     }
+    // 带 owner 面的 deny 规则不能拆开落到 SQL 谓词上：
+    // 「scope 命中 AND 属主是我」拆成「scope 命中」会把别人的条目也拒掉（过度拒绝）。
+    // 这类规则整条留给逐条复核。
+    if (resources.some((entry) => entry.startsWith('owner:'))) continue
     for (const entry of resources) {
       if (entry === '*') {
         scopes.clear()

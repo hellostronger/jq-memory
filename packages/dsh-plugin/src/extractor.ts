@@ -27,6 +27,8 @@ interface Rule {
 const RULES: Rule[] = [
   { pattern: /(?:请)?记住(?:下面|这条|这条内容)?[：:,，\s]+(.+)/, scope: 'user', kind: 'fact' },
   { pattern: /记到项目(?:里|中)[：:,，\s]+(.+)/, scope: 'project', kind: 'fact' },
+  { pattern: /记到(?:本次|这次|本轮)(?:会话|对话)[：:,，\s]+(.+)/, scope: 'session', kind: 'fact' },
+  { pattern: /(?:本次|这次|本轮)(?:会话|对话)(?:里|中)?(?:先|暂时)[：:,，\s]+(.+)/, scope: 'session', kind: 'fact' },
   { pattern: /以后(?:都|就|一律)(.+)/, scope: 'user', kind: 'preference' },
   { pattern: /(?:我)?(?:偏好|喜欢|习惯)(?:是|用)?[：:,，\s]+(.+)/, scope: 'user', kind: 'preference' },
   { pattern: /约定[：:,，\s]+(.+)/, scope: 'project', kind: 'procedure' },
@@ -40,12 +42,14 @@ export function extractFacts(text: string, config: ExtractorConfig): ExtractedFa
     if (!m || !m[1]) continue
     const content = m[1].trim()
     if (!content || content.length > 500) continue
-    const scope =
-      rule.scope === 'project'
-        ? config.projectScope
-        : rule.scope === 'session' && config.sessionScope
-          ? config.sessionScope
-          : config.userScope
+    // 会话层没配作用域键就不产出这条：宁可漏记，
+    // 也不要把「只在本轮有效」的东西静默记进个人层长期保存。
+    if (rule.scope === 'session') {
+      if (!config.sessionScope) continue
+      out.push({ content, scope: config.sessionScope, kind: rule.kind })
+      continue
+    }
+    const scope = rule.scope === 'project' ? config.projectScope : config.userScope
     out.push({ content, scope, kind: rule.kind })
   }
   return out
@@ -139,11 +143,14 @@ export async function extractFactsWithLlm(
       ? (record.kind as ExtractedFact['kind'])
       : 'fact'
     const rawScope = typeof record.scope === 'string' ? record.scope : 'user'
+    // 同上：模型判成会话级但没配会话作用域键时丢弃这条，
+    // 不能静默回落到个人层——那会把临时的记忆永久留下。
+    if (rawScope === 'session' && !config.sessionScope) continue
     const scope =
       rawScope === 'project'
         ? config.projectScope
-        : rawScope === 'session' && config.sessionScope
-          ? config.sessionScope
+        : rawScope === 'session'
+          ? config.sessionScope!
           : config.userScope
     const dedupeKey = scope + '\u0000' + content
     if (seen.has(dedupeKey)) continue

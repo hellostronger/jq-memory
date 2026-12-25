@@ -45,6 +45,10 @@
 | `min_confidence` | number? | 低于此值不返回 |
 | `block_style` | `full`\|`lean`\|`marked`? | 记忆块样式，默认 `full`：`lean` 只给内容（实测 token 少 56%、token-F1 更高），`marked` 标出最相关的一条并给相关度。只影响给模型看的文本，不影响权限过滤与审计 |
 
+> 检索词由服务端拆解：ASCII 取 ≥2 字的整词，中文取 ≥2 字的连续片段（最多 5 个）。
+> **单个中文字的查询拆不出检索词，召回会是空的** —— 已知行为，不是故障（单字歧义太大，宁可空召回也不乱召回）。
+
+
 返回 `{entries, decision_trace, used_tokens, budget_tokens, truncated, candidates, block}`，其中 `block` 是可直接注入的渲染块。每个条目带 `scores: {vector, lexical, decay, importance}` 打分拆解；若同 `subject + predicate` 存在取值不同的其它可见条目，还会带 `conflicts: [{id, scope, owner, object, content, created_at}]`（并列展示，不自动裁决；无权条目不会出现）。
 
 检索是混合召回：向量候选与 FTS/LIKE 候选都在同一条 SQL 的 WHERE 权限过滤后打分。分数是四个分量的加权和 `w.vector×向量 + w.lexical×词面 + w.decay×时间衰减 + w.importance×重要度`，**权重可配置**：服务端 `--weights semantic` 或 `JQ_MEMORY_WEIGHTS`，三个预设 `default` / `lexical` / `semantic`（见 [recall-weights.md](recall-weights.md)）。默认 `default` 是 `0.5/0.25/0.15/0.10`；无向量分支退化为 `0.6×词面 + 0.25×衰减 + 0.15×重要度`。
@@ -96,7 +100,14 @@ LongMemEval 上同样成立（judge：4/800 → 0.4960，12/1600 → 0.5560，24
 
 ### POST /v1/policy/check
 
-入参 `{action, scope?, classification?}`，返回 `{effect, rule_id, reason}`——**不返回任何内容**。任何已认证主体可用。
+入参 `{action, scope?, classification?, owner?}`，返回 `{effect, rule_id, reason}`——**不返回任何内容**。任何已认证主体可用。
+
+`owner` 是条目的属主（写入主体）。策略里的 `owner:self` 表示「属主就是当前主体」——
+这是个**动态面**：会话层这类「每个主体一套作用域键」的场景靠它表达，一条规则对所有主体生效，
+不用给每个主体写一条（见 [design.md](design.md) §8.7）。
+
+注意 `owner` 由调用方给出，只用于**试算**，不影响任何真实读写：
+真实读写的属主取条目自己的 `owner`，调用方伪造不了。
 
 ### GET /v1/audit
 

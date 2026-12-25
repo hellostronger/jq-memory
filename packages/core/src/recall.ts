@@ -270,6 +270,7 @@ export function collectConflicts(
     const decision = evaluate(policy, principal, 'recall', {
       scope: other.scope,
       classification: other.classification,
+      owner: other.owner,
     })
     if (decision.effect !== 'allow') continue
     const otherValue = other.object ?? other.content
@@ -453,6 +454,7 @@ export function recall(
     const decision = evaluate(policy, principal, 'recall', {
       scope: fact.scope,
       classification: fact.classification,
+      owner: fact.owner,
     })
     if (decision.effect !== 'allow') {
       trace.push({

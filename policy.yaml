@@ -94,3 +94,19 @@ rules:
     principals: ["role:owner", "role:reader"]
     actions: [sync]
     resources: ["*"]
+
+  # 10. 会话层：本会话的临时记忆，只对本会话的主人可见。
+  #     owner:self 是动态面：条目属主 == 当前主体（不用给每个主体写一条规则）。
+  #     resources 是合取：scope 前缀圈定「会话层」，owner 圈定「我的」。
+  #     少了 owner 这一半，scope:session:* 会让所有主体读到所有会话的记忆（实测串味）。
+  - id: session-self-read
+    effect: allow
+    principals: ["*"]
+    actions: [recall, history]
+    resources: ["scope:session:*", "owner:self"]
+
+  - id: session-self-write
+    effect: allow
+    principals: ["*"]
+    actions: [write]
+    resources: ["scope:session:*", "owner:self"]

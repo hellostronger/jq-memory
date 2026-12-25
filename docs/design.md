@@ -506,6 +506,58 @@ allow 规则全扫一遍 → 命中即放行
 表现成「该放行的被拒了」，排查时很容易先怀疑引擎而不是策略。
 写多作用域规则时记得拆开；`benchmarks/governance/corpus.mjs` 里的策略就是这么拆的。
 
+### 8.7 会话层与属主语义
+
+会话层（`session`）是四层里最窄的一层。它本来就在作用域体系里（§4 的合并优先级 `session > user > project > team`），
+但接进 dsh 链路时挖出两个洞，都补上了。
+
+**洞一：`owner` 资源面是死代码。**
+`evaluate()` 支持 `owner:xxx` 资源面，但**没有任何调用方把 owner 传进 target**：
+写入判定、读侧逐条复核、冲突标注复核，传的都是 `{scope, classification}`。
+于是带 `owner:` 的规则永远不匹配 —— 写会话记忆直接 403，读回来被复核剔空。
+现在：写入判定带 `owner = principal.id`（写入者就是属主），读侧复核带 `owner = fact.owner`。
+
+**洞二：`scope:session:*` 前缀会跨会话串味。**
+会话作用域键是动态的（每个会话一个键），静态策略没法逐个枚举，只能用前缀通配；
+但前缀通配对所有主体生效 —— 实测 A 读得到 B 的会话记忆。
+
+补法是给策略语言加一个**动态面** `owner:self`（条目属主 == 当前主体）：
+
+```yaml
+- id: session-self-read
+  effect: allow
+  principals: ["*"]
+  actions: [recall, history]
+  resources: ["scope:session:*", "owner:self"]
+```
+
+一条规则对所有主体生效，靠属主区分 —— 不用给每个主体写一条规则。
+
+**SQL 谓词与逐条复核的分工**（owner 面能用的前提）：
+
+- SQL 谓词只能表达「作用域 → 允许的密级」，表达不了属主这种**逐条属性**；
+- **allow** 规则带 owner 面时，scope 部分照常进 SQL（当作超集候选），owner 部分交给逐条复核。
+  超集是安全的：SQL 放行是粗筛，逐条复核才是精确的那一步；
+- **deny** 规则带 owner 面时，**整条规则不进 SQL**。SQL 谓词是排除性的，
+  把「scope 命中 AND 属主是我」拆成「scope 命中」会把别人的条目也拒掉（过度拒绝）；
+- 只按 owner 界定的 allow 规则（没有 scope 面），SQL 必须先放行全部密级，
+  否则条目在候选集阶段就被挡掉，永远走不到逐条复核。
+
+**会话层的三条语义**：
+
+- 会话层写入**不落待批**（`isSharedScope` 只含 project/team）—— 会话记忆本来就是临时的，审批没意义；
+- `owner:self` 约束的是**谁读得到**。写侧不按属主分区：谁都能往某个会话键写，
+  但写进去的条目属主是写入者，别人读不到（内容不会流出去，但键会被占用）；
+- 会话层条目默认**不过期**，需要的话用 `ttl_ms`（服务端按 `valid_to` 收敛）。
+
+**dsh 链路怎么接**（`packages/dsh-plugin`）：
+
+- 插件配置 `sessionScope: 'session:{sessionId}'`，`{sessionId}` 会被当前 dsh 会话 id 替换；
+- 抽取器支持两类会话触发词（`记到本次会话：…`、`本次会话先…`），LLM 抽取也允许模型判 `scope=session`；
+- **没配 `sessionScope` 时，会话级内容会被丢弃，而不是落进个人层** ——
+  宁可漏记，也不要把「只在本轮有效」的东西永久记下来（这条修掉了一个静默回落的真 bug）。
+
+
 ---
 
 ## 九、时态、失效与冲突

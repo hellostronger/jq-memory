@@ -98,7 +98,7 @@
             "items": {
               "type": "string"
             },
-            "description": "scope:xxx / classification:xxx / owner:xxx / self / *；scope 支持末尾 * 前缀通配（如 scope:project:*、scope:project:locomo-*）"
+            "description": "scope:xxx / classification:xxx / owner:xxx / owner:self / self / *；scope 支持末尾 * 前缀通配（如 scope:project:*、scope:project:locomo-*）；owner:self 表示条目属主就是当前主体（动态面，同一条规则对所有主体生效）。同一规则内按合取判定。"
           },
           "conditions": {
             "type": "object",

@@ -48,6 +48,13 @@ export interface PluginConfig {
   userScope?: string
   /** 项目作用域键 */
   projectScope?: string
+  /**
+   * 会话作用域键模板。{sessionId} 会被当前 dsh 会话 id 替换，例如 "session:{sessionId}"。
+   * 不配就不启用会话层：抽取器遇到会话级内容会跳过这条，而不是落进个人层。
+   */
+  sessionScope?: string
+  /** 会话层记忆的有效期（毫秒）；不配就不过期 */
+  sessionTtlMs?: number
   /** 写入开关，默认只写显式指令 */
   writeEnabled?: boolean
   /** 抽取模式：rules=规则式（默认）；llm=OpenAI 兼容接口，失败回退规则式 */
@@ -104,7 +111,7 @@ export function buildQuery(payload: AgentPayload): string {
 export function apply(ctx: DshContext, config: PluginConfig = {}): void {
   const baseUrl = config.baseUrl ?? DEFAULTS.baseUrl
   const token = config.token ?? process.env.JQ_MEMORY_TOKEN ?? ''
-  const extractorConfig: ExtractorConfig = {
+  const baseExtractorConfig: ExtractorConfig = {
     userScope: config.userScope ?? 'user:default',
     projectScope: config.projectScope ?? 'project:default',
   }
@@ -158,6 +165,12 @@ export function apply(ctx: DshContext, config: PluginConfig = {}): void {
           .map((m) => m.content ?? '')
           .join('\n')
         if (!userText) return
+        const sessionId = session?.id ?? 'unknown'
+        // 会话作用域键按当前 dsh 会话生成：没配 sessionScope 就不启用会话层
+        const sessionScope = config.sessionScope
+          ? config.sessionScope.replace('{sessionId}', sessionId)
+          : undefined
+        const extractorConfig: ExtractorConfig = { ...baseExtractorConfig, sessionScope }
         const facts: ExtractedFact[] = await extractFactsAuto(userText, extractorConfig, {
           mode: extractMode,
           ...(llmConfig ? { llm: llmConfig } : {}),
@@ -167,13 +180,17 @@ export function apply(ctx: DshContext, config: PluginConfig = {}): void {
             ),
         })
         for (const fact of facts) {
+          const isSessionScope = Boolean(sessionScope) && fact.scope === sessionScope
           await call(baseUrl, token, '/v1/facts', {
             method: 'POST',
             body: JSON.stringify({
               content: fact.content,
               scope: fact.scope,
               kind: fact.kind,
-              source_event: (session?.id ?? 'unknown') + ':turn/end',
+              source_event: sessionId + ':turn/end',
+              // 会话层记忆默认不过期（作用域键本身已经隔离），
+              // 配了 sessionTtlMs 就随时间失效
+              ...(isSessionScope && config.sessionTtlMs ? { ttl_ms: config.sessionTtlMs } : {}),
             }),
           })
         }

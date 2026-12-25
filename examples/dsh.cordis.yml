@@ -1,14 +1,29 @@
-# dsh 插件接线：dsh web --patch ./examples/dsh.cordis.yml
+# dsh 插件接线示例。
+#
+# dsh 会把 insert 里的相对路径按这个文件所在目录锚定成绝对路径，
+# 所以 '../packages/dsh-plugin/dist/index.js' 指向本仓库构建出来的插件。
+#
+#   npm run build
+#   node packages/server/dist/bin.js --policy policy.yaml --auth auth.yaml --db memory.db --port 8787
+#   dsh --profile headless --patch ./examples/dsh.cordis.yml "任务"
+#
+# 一次性 headless 模式默认禁用凭据服务（用启动时环境变量），
+# 这里把它打开，让 dsh 读 $DSH_HOME/.credentials.yaml 里的模型 key。
+- id: credentials
+  disabled: false
+
 - insert:
     - id: jq-memory
-      name: 'jq-memory'
+      name: '../packages/dsh-plugin/dist/index.js'
       config:
         baseUrl: 'http://127.0.0.1:8787'
-        token: '${JQ_MEMORY_TOKEN}'
+        # 身份只由 token 决定；主体是 auth.yaml 里绑定的那个
+        token: !!js process.env.JQ_MEMORY_TOKEN
         # 注入预算与召回条数：实测档位（docs/recall-weights.md §7.6）。
         # 调小会让记忆里没有答案，agent 只能靠猜或反问，白费一轮。
         budgetTokens: 2500
         topK: 16
+        # 个人层的作用域键必须等于主体 id：策略里的 self 面按 scope == principal.id 判。
         userScope: 'user:u_1024'
         projectScope: 'project:jq-memory'
         # 会话层：{sessionId} 会被当前 dsh 会话 id 替换。

@@ -140,7 +140,7 @@ describe('插件接入 LLM 抽取', () => {
     store.close()
   })
 
-  it('turn/end 用 LLM 抽取并写入网关', async () => {
+  it('user/message 用 LLM 抽取并写入网关', async () => {
     mock.setMode('ok')
     mock.setReply([
       { content: '项目依赖统一用 pnpm 安装', scope: 'project', kind: 'decision' },
@@ -165,8 +165,13 @@ describe('插件接入 LLM 抽取', () => {
     handlers['session/event']?.(
       { id: 's_llm' },
       {
-        type: 'turn/end',
-        data: { messages: [{ role: 'user', content: '我决定项目统一用 pnpm 管理依赖' }] },
+        type: 'user/message',
+        data: {
+          id: 'm1',
+          role: 'user',
+          content: [{ type: 'text', text: '我决定项目统一用 pnpm 管理依赖' }],
+          source: { kind: 'user' },
+        },
       },
     )
     await new Promise((resolve) => setTimeout(resolve, 400))
@@ -176,6 +181,6 @@ describe('插件接入 LLM 抽取', () => {
     // decision 属于高风险类型，即使 owner 写入共享层也强制待批
     expect(written!.status).toBe('pending')
     expect(written!.kind).toBe('decision')
-    expect(written!.sourceEvent).toBe('s_llm:turn/end')
+    expect(written!.sourceEvent).toBe('s_llm:user/message')
   })
 })

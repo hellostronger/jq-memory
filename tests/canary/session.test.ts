@@ -154,7 +154,15 @@ describe("会话层与 owner 语义", () => {
       expect(handler).toBeTruthy()
       await handler(
         { id: "sess-1" },
-        { type: "turn/end", data: { messages: [{ role: "user", content: "记到本次会话：临时方案" }] } },
+        {
+          type: "user/message",
+          data: {
+            id: "m1",
+            role: "user",
+            content: [{ type: "text", text: "记到本次会话：临时方案" }],
+            source: { kind: "user" },
+          },
+        },
       )
       await new Promise((r) => setTimeout(r, 50))
       const write = calls.find((c) => c.url.endsWith("/v1/facts"))

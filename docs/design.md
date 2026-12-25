@@ -155,7 +155,7 @@ MCP 工具的入参 schema 里同样不提供这些字段。模型因此没有�
 | `packages/core` | 策略引擎、存储、混合召回、渲染、合并内核、脱敏、作用域、嵌入抽象 | 不认识 HTTP、不认识 MCP、不认识 agent |
 | `packages/server` | 身份解析（Bearer → Principal）、REST 端点、决策轨迹装配、异步嵌入适配 | 不含业务判定逻辑，判定都在 core |
 | `packages/mcp` | 5 个 MCP 工具，stdio 协议 | **不直接访问数据库**，全部走 REST |
-| `packages/dsh-plugin` | `agent/pre-step` 召回、`turn/end` 写入、抽取（规则式 / LLM） | 不做鉴权，身份由 token 决定 |
+| `packages/dsh-plugin` | `agent/pre-step` waterfall 召回、`user/message` 事件写入、抽取（规则式 / LLM） | 不做鉴权，身份由 token 决定 |
 | `packages/sync` | 合并内核、离线文件格式、同步引擎与 CLI | 不改记忆语义，只搬运与合并 |
 
 ### 3.3 为什么这么分
@@ -221,7 +221,7 @@ CREATE UNIQUE INDEX ux_memory_current
 
 ### 5.1 触发
 
-四个来源：REST `POST /v1/facts`、MCP `memory_remember`、dsh 插件 `turn/end`、同步 `POST /v1/sync/push`。
+四个来源：REST `POST /v1/facts`、MCP `memory_remember`、dsh 插件的 `user/message` 事件、同步 `POST /v1/sync/push`。
 后两者最终都落到同一条链上——同步不能变成绕过治理的后门。
 
 ### 5.2 抽取
@@ -695,8 +695,11 @@ MCP 侧全部走 REST，不直接访问数据库（§3.3）。
 
 ### 12.3 dsh 插件
 
-插件只有两个接点：`agent/pre-step` 调 `/v1/recall`，`turn/end` 调 `/v1/facts`。
+插件只有两个接点：`agent/pre-step`（waterfall）调 `/v1/recall`，`session/event` 里的 `user/message` 调 `/v1/facts`。
 其余全部收在服务端，插件不做鉴权判定。
+
+两个接点的确切形状是在 dsh 0.2.2-rc.1 的源码与实跑日志上核实过的（pre-step 必须 `await next()`、
+`UserMessage.content` 是块数组、`turn/end` 不带 messages），完整记录见 [docs/dsh-integration.md](dsh-integration.md)。
 
 ```yaml
 - insert:

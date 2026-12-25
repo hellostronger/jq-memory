@@ -9,7 +9,7 @@
 3. 每次召回留一条可导出的审计记录；
 4. 多端共享同一份记忆：本地优先、离线可写，联网自动合并（见 [docs/sync.md](docs/sync.md)）。
 
-> 设计依据见 [docs/research.md](docs/research.md)（对《Agent 知识模块与 dsh 记忆改造方案》的调研结论），完整设计见 [docs/design.md](docs/design.md)，接口契约见 [docs/api.md](docs/api.md)，与主流开源记忆框架的逐条对比见 [docs/comparison.md](docs/comparison.md)。
+> 设计依据见 [docs/research.md](docs/research.md)（对《Agent 知识模块与 dsh 记忆改造方案》的调研结论），完整设计见 [docs/design.md](docs/design.md)，接口契约见 [docs/api.md](docs/api.md)，接 dsh 的实测记录见 [docs/dsh-integration.md](docs/dsh-integration.md)，与主流开源记忆框架的逐条对比见 [docs/comparison.md](docs/comparison.md)。
 
 ## 铁律：主体不进参数
 
@@ -131,16 +131,25 @@ MCP（5 个工具，全部只走上面这些端点，不另开一条路）：
 
 ## 接 dsh
 
-插件只有两个接点：`agent/pre-step` 调 `/v1/recall`，`turn/end` 调 `/v1/facts`。其余全部收在服务端。
+插件只有两个接点，都在 dsh 的真实事件契约上（0.2.2-rc.1 逐条核实过，见 [docs/dsh-integration.md](docs/dsh-integration.md)）：
+
+- **读**：`agent/pre-step` 这条 waterfall。**必须先 `await next()`**（不调就进不去这一步），
+  再把召回结果包成一条 `UserMessage`（`content` 是块数组 `{type:'text',text}`）追加进 `decision.messages`。
+- **写**：`session/event` 里的 `user/message`。真人输入的 `source.kind === 'user'`；
+  插件自己注入的记忆是 `jq-memory`，会被写侧过滤掉，不会自吞。
+
+`turn/end` 的 data 里只有 `{turn, reason}`，拿不到任何输入——别指望它。其余全部收在服务端。
 
 ```yaml
 # examples/dsh.cordis.yml
+- id: credentials
+  disabled: false          # headless 默认禁用凭据服务（改用启动时环境变量），这里打开
 - insert:
     - id: jq-memory
-      name: 'jq-memory'
+      name: '../packages/dsh-plugin/dist/index.js'   # 相对补丁文件锚定；插件零运行时依赖
       config:
         baseUrl: 'http://127.0.0.1:8787'
-        token: '${JQ_MEMORY_TOKEN}'
+        token: !!js process.env.JQ_MEMORY_TOKEN
         # 注入预算与召回条数：实测档位 16/2500（见 docs/recall-weights.md §7.6）
         budgetTokens: 2500
         topK: 16
@@ -159,9 +168,14 @@ MCP（5 个工具，全部只走上面这些端点，不另开一条路）：
 ```
 
 ```bash
-dsh plugin --profile web add ./packages/dsh-plugin
-dsh web --patch ./examples/dsh.cordis.yml
+npm run build
+node packages/server/dist/bin.js --policy policy.yaml --auth auth.yaml --db memory.db --port 8787
+$env:JQ_MEMORY_TOKEN = 'tok_user_1024'
+dsh --profile headless --patch ./examples/dsh.cordis.yml "请记住：我的测试代号是 jq-memory-7429"
+dsh --profile headless --patch ./examples/dsh.cordis.yml --session-id <上一轮的 session id> "我的测试代号是什么？"
 ```
+
+实测已在 dsh 0.2.2-rc.1 上跑通「写入 → 跨轮召回」全链路，逐条证据见 [docs/dsh-integration.md](docs/dsh-integration.md)。
 
 **记忆范围谁说了算**：三层，都不在 agent 手里 ——
 
@@ -299,7 +313,7 @@ node benchmarks/run_governance_bench.mjs \
 packages/core        策略引擎 + SQLite 存储 + 混合召回 + 嵌入抽象 + 冲突标注 + 脱敏（其余三包共用这一份核心）
 packages/server      REST 网关：身份解析、决策轨迹、嵌入器适配（local / openai / none）
 packages/mcp         MCP stdio server：5 个工具，全部走 REST
-packages/dsh-plugin  dsh Cordis 插件：pre-step 召回 / turn-end 写入（规则式或 LLM 抽取）
+packages/dsh-plugin  dsh Cordis 插件：pre-step waterfall 召回 / user-message 写入（规则式或 LLM 抽取），零运行时依赖
 packages/sync        多端同步：合并内核 + 离线文件格式 + 同步引擎与 CLI
 tests/canary         越权矩阵 + 延迟增量验收 + HTTP 混合检索/冲突用例 + 同步与回归用例
 benchmarks           主流记忆评测集（见 docs/benchmarks.md）+ 自测 harness（embed_seeds.py 预计算向量 / run_retrieval_bench.mjs 检索层 + 网格搜索 / run_e2e_bench.mjs 端到端 / run_e2e_suite.mjs 矩阵 / attribute_e2e.mjs 归因拆分 / summarize_e2e.mjs 汇总 / run_head2head_bench.mjs 多系统对照 / analyze_h2h.mjs 配对统计检验 / run_governance_bench.mjs 治理能力评测 / governance/ 治理语料·期望推导·指标·执行器）
@@ -315,7 +329,7 @@ policy.yaml          策略示例；auth.yaml 是 token 到主体的绑定
 npm test
 ```
 
-- **111 个测试全绿**：核心策略/存储/混合检索 30 个、canary 越权与 HTTP 16 个、dsh 插件与 LLM 抽取 8 个、缺陷回归 9 个、多端同步 6 个、召回权重 8 个、MCP 接入面 6 个（入参映射 + 合并键顶替 + 归属不可伪造 + 块样式转发）、召回默认档位 3 个（钉住 top_k/budget 的实测值、块样式、lean 保留冲突标注）、多系统对照 4 个、治理评测 16 个（期望推导 + 指标计算 + jq-memory 下限断言 + 阴性对照）。
+- **121 个测试全绿（14 个文件）**：核心策略/存储/混合检索 30 个、canary 越权与 HTTP 13 个、会话层与 owner 语义 7 个、dsh 插件与 LLM 抽取 11 个、缺陷回归 9 个、多端同步 6 个、召回权重 8 个、MCP 接入面 6 个（入参映射 + 合并键顶替 + 归属不可伪造 + 块样式转发）、canary 混合检索 7 个、多系统对照 8 个、治理评测 16 个（期望推导 + 指标计算 + jq-memory 下限断言 + 阴性对照）。
 - **召回 p95 ≈ 1.0ms，策略过滤增量 p95 ≈ 0.6ms**（阈值 50ms；读取链总预算 150ms；本地哈希向量在单机小数据集上的实测）。
 - 越权矩阵覆盖：未认证 401、请求体带身份字段 422、密级条目对 reader 命中数为 0、跨用户作用域收敛为空、普通成员写入落 pending、owner 批准后生效、非 owner 删除 403、审计只对 audit 角色开放、注入模式内容拒写、密钥内容脱敏、MCP 工具入参无身份字段。
 - 新增覆盖：词面无命中时向量召回命中、关闭嵌入器退化为词面、向量分支不泄漏 secret/pending/软删、修改内容后向量替换、跨作用域冲突双向标注、冲突条目对无权主体不泄漏、LLM 抽取 JSON 解析与失败回退规则式、LLM 抽取写入网关、候选池与 token 预算无关（预算只裁返回条目）、MCP 入参映射（合并键/预算真的到 REST）、MCP 合并键顶替与旧值留档、MCP 归属不可伪造。
@@ -331,7 +345,7 @@ npm test
 - **同步器一个主体**：推送时变更声明的写入者必须等于 token 对应的主体，不支持一个同步器代多个主体推。
 - **冲突只做到"标注并并列展示"**：召回条目带 `conflicts`、写入响应带 `conflicts`，但不自动裁决谁对谁错，也没有合并/投票策略。
 - **MCP 进程持一个 token**：即一个身份；同一进程服务多个主体需要按会话切换 token，尚未支持。
-- **dsh 插件的事件名**按当前 `SessionEvent` 类型推断。dsh 仍在 developer preview，接口说改就改；升级前请先跑一遍创建会话、发消息、召回、写入的冒烟测试。
+- **dsh 插件按 0.2.2-rc.1 的真实契约写**：pre-step waterfall、UserMessage 块数组、`user/message` 事件这三处都是逐条核实过的（见 [docs/dsh-integration.md](docs/dsh-integration.md)），不再是「按类型推断」。dsh 仍在 developer preview，接口说改就改；升级前请先跑一遍创建会话、发消息、召回、写入的冒烟测试。
 - **评测集接入刚起步**：已调研并拉取主流记忆评测集（见 [docs/benchmarks.md](docs/benchmarks.md)），并自带检索层/端到端两个自测 harness（见 [docs/recall-weights.md](docs/recall-weights.md)）；端到端已在本机跑通（DeepSeek 官方 key 未到位时走 MCode 网关的 `DeepSeek-Flash`），但只在 LoCoMo / LongMemEval 上跑过。与 Mem0 / Cognee / Hindsight / Zep 的**源码级逐条对比**已完成（[docs/comparison.md](docs/comparison.md)），**同一 harness 下的跑分对比也已完成**：检索层全量 1986 题打平 mem0 2.2.1、领先纯向量对手（[docs/comparison.md](docs/comparison.md) §九），治理层同一策略下泄漏率 0% vs 裸用 100%（[docs/governance-bench.md](docs/governance-bench.md)）。仍未做的是**大规模治理开销**与**策略复杂度对召回延迟的影响**——治理评测目前是 21 条语料的能力探针。
 
 ## 许可

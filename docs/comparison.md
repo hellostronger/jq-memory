@@ -365,7 +365,7 @@ memory defense policy（detector / action / 排除标签）、`fact_budget` 的 
 | 召回侧 token 预算 | Hindsight（`fact_budget`） | 同样按 rank 消耗，但**预算只裁返回条目、候选池完整** | `recall.ts` 的裁剪逻辑 |
 | bank 级 mission（策略注入点） | Hindsight（`observations_mission`） | 对应物是 `policy.yaml`，但管的是**授权**不是**记什么** | `policy.yaml` / `core/src/policy.ts` |
 | 删除默认关闭 | LangMem（`enable_deletes=False`） | 取向不同：我们允许删，但**软删 + 审计留痕** | `core/src/store.ts` |
-| 统一管理者入口 | LangMem（后台 manager） | 没有后台进程，抽取在插件的 `turn/end` 里同步跑 | `dsh-plugin/src/index.ts` |
+| 统一管理者入口 | LangMem（后台 manager） | 没有后台进程，抽取在插件的 `user/message` 事件里跑 | `dsh-plugin/src/index.ts` |
 | 显式 NEVER 清单 | Graphiti | **没学到**（欠账） | — |
 | 实体加成（entity boost） | mem0（`ENTITY_BOOST_WEIGHT = 0.5`） | **没学到**（欠账） | — |
 | 文档级 ACL | Cognee | 提升为**条目级密级 + 参与召回打分** | `core/src/types.ts` 的 `classification` |

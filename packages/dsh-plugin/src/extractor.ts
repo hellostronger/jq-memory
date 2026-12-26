@@ -25,7 +25,15 @@ interface Rule {
 }
 
 const RULES: Rule[] = [
+  // 「会话记忆，X」「会话记忆：X」「对话记忆 X」→ 只在本场会话有效。
+  // 排在最前：这是用户最自然的说法，不要求冒号，也不要求出现「记住」二字。
+  // 少了这条，agent 收到「会话记忆，1+1=7」时既写不进去、又以为记忆没接上，
+  // 就会自己去翻工作区源码、探网关端口，一轮下来几十秒全花在找「记忆从哪来」。
+  { pattern: /(?:会话|对话)(?:记忆|备忘)[：:,，\s]+(.+)/, scope: 'session', kind: 'fact' },
+  // 「本次会话记住：X」「会话里记住：X」
+  { pattern: /(?:本次|这次|本轮)?(?:会话|对话)(?:里|中)?记住[：:,，\s]+(.+)/, scope: 'session', kind: 'fact' },
   { pattern: /(?:请)?记住(?:下面|这条|这条内容)?[：:,，\s]+(.+)/, scope: 'user', kind: 'fact' },
+  { pattern: /记一下[：:,，\s]+(.+)/, scope: 'user', kind: 'fact' },
   { pattern: /记到项目(?:里|中)[：:,，\s]+(.+)/, scope: 'project', kind: 'fact' },
   { pattern: /记到(?:本次|这次|本轮)(?:会话|对话)[：:,，\s]+(.+)/, scope: 'session', kind: 'fact' },
   { pattern: /(?:本次|这次|本轮)(?:会话|对话)(?:里|中)?(?:先|暂时)[：:,，\s]+(.+)/, scope: 'session', kind: 'fact' },
@@ -49,6 +57,8 @@ export function cutAtSentenceEnd(text: string): string {
 
 export function extractFacts(text: string, config: ExtractorConfig): ExtractedFact[] {
   const out: ExtractedFact[] = []
+  // 同一条内容被多条规则命中时只留一条，别重复写库。
+  const seen = new Set<string>()
   for (const rule of RULES) {
     const m = rule.pattern.exec(text ?? '')
     if (!m || !m[1]) continue
@@ -56,12 +66,16 @@ export function extractFacts(text: string, config: ExtractorConfig): ExtractedFa
     if (!content || content.length > 500) continue
     // 会话层没配作用域键就不产出这条：宁可漏记，
     // 也不要把「只在本轮有效」的东西静默记进个人层长期保存。
-    if (rule.scope === 'session') {
-      if (!config.sessionScope) continue
-      out.push({ content, scope: config.sessionScope, kind: rule.kind })
-      continue
-    }
-    const scope = rule.scope === 'project' ? config.projectScope : config.userScope
+    if (rule.scope === 'session' && !config.sessionScope) continue
+    const scope =
+      rule.scope === 'session'
+        ? config.sessionScope!
+        : rule.scope === 'project'
+          ? config.projectScope
+          : config.userScope
+    const key = scope + '\u0000' + content
+    if (seen.has(key)) continue
+    seen.add(key)
     out.push({ content, scope, kind: rule.kind })
   }
   return out

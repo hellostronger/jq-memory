@@ -110,6 +110,11 @@ export function facetMatches(
   entry: string,
   target: PolicyTarget,
   principal?: Principal,
+  /**
+   * 调用方声明的会话作用域键（如 session:session-abc）。
+   * 给了它，「scope:session:*」只认这一场会话；不给就是旧行为（放行整个会话层）。
+   */
+  sessionScope?: string | null,
 ): boolean {
   if (entry === '*') return true
   if (entry === 'self') {
@@ -123,7 +128,12 @@ export function facetMatches(
   switch (kind) {
     case 'scope':
       // scope:project:* / scope:project:locomo-* 前缀通配（只允许尾部 *）
-      if (value.endsWith('*')) return (target.scope ?? '').startsWith(value.slice(0, -1))
+      if (value.endsWith('*')) {
+        // 会话层：调用方声明了自己是哪一场，就只认这一场。
+        // 不声明时退化成整个 session: 前缀 —— 同一主体的所有会话互相可见。
+        if (value === 'session:*' && sessionScope) return target.scope === sessionScope
+        return (target.scope ?? '').startsWith(value.slice(0, -1))
+      }
       return target.scope === value
     case 'classification':
       return target.classification === value
@@ -143,9 +153,10 @@ export function ruleMatchesTarget(
   rule: PolicyRule,
   target: PolicyTarget,
   principal?: Principal,
+  sessionScope?: string | null,
 ): boolean {
   if (!rule.resources || rule.resources.length === 0) return true
-  return rule.resources.every((entry) => facetMatches(entry, target, principal))
+  return rule.resources.every((entry) => facetMatches(entry, target, principal, sessionScope))
 }
 
 /**
@@ -169,11 +180,12 @@ export function ruleMatches(
   principal: Principal,
   action: string,
   target: PolicyTarget,
+  sessionScope?: string | null,
 ): boolean {
   return (
     ruleMatchesPrincipal(rule, principal) &&
     ruleMatchesAction(rule, action) &&
-    ruleMatchesTarget(rule, target, principal) &&
+    ruleMatchesTarget(rule, target, principal, sessionScope) &&
     ruleMatchesConditions(rule, target)
   )
 }
@@ -187,10 +199,11 @@ export function evaluate(
   principal: Principal,
   action: string,
   target: PolicyTarget,
+  sessionScope?: string | null,
 ): Decision {
   for (const rule of policy.rules) {
     if (rule.effect !== 'deny') continue
-    if (ruleMatches(rule, principal, action, target)) {
+    if (ruleMatches(rule, principal, action, target, sessionScope)) {
       return {
         effect: 'deny',
         ruleId: rule.id,
@@ -202,7 +215,7 @@ export function evaluate(
   }
   for (const rule of policy.rules) {
     if (rule.effect !== 'allow') continue
-    if (ruleMatches(rule, principal, action, target)) {
+    if (ruleMatches(rule, principal, action, target, sessionScope)) {
       return {
         effect: 'allow',
         ruleId: rule.id,
@@ -243,6 +256,12 @@ export function computeScopePermissions(
   policy: Policy,
   principal: Principal,
   action: string = 'recall',
+  /**
+   * 调用方声明的会话作用域键。给了它，会话层（scope:session:*）就只放行这一场，
+   * 不再是「同一主体的所有会话都可见」。这是收窄，不是放宽：
+   * 不声明就退回旧行为，所以旧客户端不受影响。
+   */
+  sessionScope?: string | null,
 ): ScopePermissions {
   const scopes = new Map<string, Set<Classification>>()
   const scopePrefixes = new Map<string, Set<Classification>>()
@@ -304,7 +323,10 @@ export function computeScopePermissions(
         otherFacet = true
       } else if (kind === 'scope') {
         if (value === '*') addWildcard(classes)
-        else if (value.endsWith('*')) addPrefix(value.slice(0, -1), classes)
+        else if (value === 'session:*' && sessionScope) {
+          // 调用方声明了自己是哪一场会话：只放行这一场，不放行整个 session: 前缀
+          addScope(sessionScope, classes)
+        } else if (value.endsWith('*')) addPrefix(value.slice(0, -1), classes)
         else addScope(value, classes)
         otherFacet = true
       } else if (kind === 'classification') {
@@ -352,6 +374,10 @@ export function computeScopePermissions(
           wildcard.clear()
           wildcardUsed = false
           denyAll = true
+        } else if (value === 'session:*' && sessionScope) {
+          // 与 allow 侧对称：声明了会话就只拒这一场
+          deniedScopes.add(sessionScope)
+          scopes.delete(sessionScope)
         } else if (value.endsWith('*')) {
           const prefix = value.slice(0, -1)
           deniedPrefixes.add(prefix)

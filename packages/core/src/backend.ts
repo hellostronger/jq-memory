@@ -3,23 +3,28 @@ import type {
   AuditRecord,
   ChangeOp,
   ChangeRecord,
+  Credential,
   Decision,
   DecisionTraceEntry,
   Fact,
   FactPatch,
+  FactStatus,
   Policy,
   Principal,
   Provenance,
+  RecallFilter,
   WriteFactInput,
   WriteResult,
 } from './types.js'
 import { evaluate, writableScopes } from './policy.js'
+import { hashToken, newToken } from './credentials.js'
 import { isSharedScope, parseScope } from './scope.js'
 import { detectInjection, redact } from './redact.js'
 import { MemoryStore, type Store } from './store.js'
 import { mergeRecord, type MergeResult } from './merge.js'
 import {
   buildRecallFilter,
+  narrowToScope,
   recall,
   type RecallRequest,
   type RecallResult,
@@ -449,6 +454,229 @@ export class MemoryBackend {
     return deleted
   }
 
+  /**
+   * 按 scope 退役：一次性软删这个作用域下的全部条目。
+   *
+   * 会话层的生命周期就是 scope 的生命周期：这场对话被删了，它的记忆整体退场。
+   * 回收的单位是 scope（一次判定、一次审计、一次清理），
+   * 而不是让每条记忆各自按时间过期——那会误伤「隔几天回来继续同一场对话」的人：
+   * 会话还在、作用域键没变，记忆理应还在。
+   */
+  retireScope(principal: Principal, scopeKey: string): { scope: string; retired: number } {
+    const scope = parseScope(scopeKey)
+    if (!scope) throw new BackendError('invalid', 'scope 必须是 scope_type:scope_id 形式')
+    const decision = evaluate(this.policy, principal, 'forget', { scope: scope.key })
+    const isAdmin = principal.roles.includes('admin')
+    if (decision.effect !== 'allow' || !isAdmin) {
+      this.audit({ principal, action: 'forget', scope: scope.key, decision })
+      throw new BackendError('forbidden', '只有 admin 可以退役整个作用域', { decision })
+    }
+    const facts = this.store.listFacts({
+      tenantId: principal.tenant,
+      scopeType: scope.scopeType,
+      scopeId: scope.scopeId,
+      limit: 5000,
+    })
+    let retired = 0
+    for (const fact of facts) {
+      if (fact.deletedAt) continue
+      const deleted = this.store.softDelete(fact.id, this.now(), principal.tenant)
+      if (!deleted) continue
+      this.recordChange(principal, 'delete', deleted)
+      retired += 1
+    }
+    this.audit({ principal, action: 'forget', scope: scope.key, decision, resultCount: retired })
+    return { scope: scope.key, retired }
+  }
+
+  /**
+   * 签发凭据：给策略里声明过的某个主体一张令牌。
+   *
+   * 规矩：
+   * - 只有 admin 能签（策略判定 + 代码判定双重把关）；
+   * - 被授权人必须在 policy.yaml 的 principals 里声明过（角色从那里来）；
+   * - 库里只存哈希，明文只在这里返回这一次；
+   * - 每次签发/吊销都写审计。
+   */
+  issueCredential(
+    principal: Principal,
+    input: { principalId: string; tenant: string; label?: string },
+  ): Credential & { token: string } {
+    const decision = evaluate(this.policy, principal, 'issue_credential', { scope: 'credential:*' })
+    if (decision.effect !== 'allow' || !principal.roles.includes('admin')) {
+      this.audit({ principal, action: 'issue_credential', scope: 'credential:*', decision })
+      throw new BackendError('forbidden', '只有 admin 可以签发凭据', { decision })
+    }
+    const target = this.policy.principals.find((p) => p.id === input.principalId)
+    if (!target) {
+      throw new BackendError('not_found', '被授权主体未在策略里声明：' + input.principalId)
+    }
+    const token = newToken()
+    const cred: Credential = {
+      id: randomUUID(),
+      tokenHash: hashToken(token),
+      principalId: target.id,
+      tenant: input.tenant || target.tenant || 'default',
+      label: input.label ?? '',
+      issuedBy: principal.id,
+      createdAt: this.now(),
+      lastUsedAt: null,
+      revokedAt: null,
+    }
+    this.store.insertCredential(cred)
+    this.audit({
+      principal,
+      action: 'issue_credential',
+      scope: 'credential:' + cred.id,
+      decision,
+      resultCount: 1,
+    })
+    return { ...cred, token }
+  }
+
+  /** 凭据台账（只给 admin 看元数据，明文谁也看不到） */
+  listCredentials(principal: Principal): Credential[] {
+    const decision = evaluate(this.policy, principal, 'list_credentials', { scope: 'credential:*' })
+    if (decision.effect !== 'allow' || !principal.roles.includes('admin')) {
+      this.audit({ principal, action: 'list_credentials', scope: 'credential:*', decision })
+      throw new BackendError('forbidden', '只有 admin 可以查看凭据台账', { decision })
+    }
+    return this.store.listCredentials(principal.tenant)
+  }
+
+  /** 吊销凭据：立刻失效，不用等进程重启 */
+  revokeCredential(principal: Principal, id: string): Credential {
+    const decision = evaluate(this.policy, principal, 'revoke_credential', { scope: 'credential:*' })
+    if (decision.effect !== 'allow' || !principal.roles.includes('admin')) {
+      this.audit({ principal, action: 'revoke_credential', scope: 'credential:*', decision })
+      throw new BackendError('forbidden', '只有 admin 可以吊销凭据', { decision })
+    }
+    const current = this.store.getCredential(id)
+    if (!current || current.tenant !== principal.tenant) {
+      throw new BackendError('not_found', '凭据不存在')
+    }
+    if (current.revokedAt) return current
+    const revoked = this.store.revokeCredential(id, this.now())!
+    this.audit({
+      principal,
+      action: 'revoke_credential',
+      scope: 'credential:' + id,
+      decision,
+      resultCount: 1,
+    })
+    return revoked
+  }
+
+  /** 认证链用：按明文令牌查凭据；已吊销的不认，顺手记最近使用时间 */
+  findCredentialByToken(token: string): { principalId: string; tenant: string } | null {
+    const cred = this.store.findCredentialByHash(hashToken(token))
+    if (!cred || cred.revokedAt) return null
+    this.store.touchCredential(cred.tokenHash, this.now())
+    return { principalId: cred.principalId, tenant: cred.tenant }
+  }
+
+  /** 策略里声明过的主体清单（派发界面用） */
+  listPrincipals(principal: Principal): Array<{ id: string; kind: string; roles: string[] }> {
+    const decision = evaluate(this.policy, principal, 'list_credentials', { scope: 'credential:*' })
+    if (decision.effect !== 'allow' || !principal.roles.includes('admin')) {
+      this.audit({ principal, action: 'list_credentials', scope: 'credential:*', decision })
+      throw new BackendError('forbidden', '只有 admin 可以查看主体清单', { decision })
+    }
+    return this.policy.principals.map((p) => ({
+      id: p.id,
+      kind: p.kind ?? 'service',
+      roles: p.roles ?? [],
+    }))
+  }
+
+  /**
+   * 管理台浏览：列出当前主体可见的条目。
+   *
+   * 权限口径与召回同源：作用域与密级都来自 buildRecallFilter('recall')，
+   * SQL 的 WHERE 与召回用同一个 buildFilterWhere。
+   * ⇒ 「能浏览」不会比「能召回」多看到一条。
+   *
+   * 待批条目（pending）单独一组：只有对该作用域有发布权（能批准）的主体才看得到，
+   * 并且按 publish 动作逐条复核。
+   */
+  listFacts(
+    principal: Principal,
+    options: {
+      scope?: string
+      query?: string
+      limit?: number
+      offset?: number
+      includePending?: boolean
+      includeExpired?: boolean
+    } = {},
+  ): { facts: Fact[]; total: number; trace: DecisionTraceEntry[] } {
+    const trace: DecisionTraceEntry[] = []
+    const groups: Array<{ filter: RecallFilter; statuses: FactStatus[] }> = []
+
+    const readable = buildRecallFilter(this.policy, principal, { query: '' }, 'recall')
+    if (!readable.denyAll) {
+      groups.push({ filter: readable.filter, statuses: ['active'] })
+    }
+    if (options.includePending) {
+      const publishable = buildRecallFilter(this.policy, principal, { query: '' }, 'publish')
+      if (!publishable.denyAll) {
+        groups.push({ filter: publishable.filter, statuses: ['pending'] })
+      }
+    }
+
+    // 请求指定作用域：与可读作用域取交集，空集即拒（与召回同一份 narrowToScope）
+    const narrowed: typeof groups = []
+    for (const group of groups) {
+      if (!options.scope) {
+        narrowed.push(group)
+        continue
+      }
+      const scoped = narrowToScope(group.filter, options.scope)
+      if (scoped) narrowed.push({ filter: scoped, statuses: group.statuses })
+    }
+
+    const terms = (options.query ?? '').trim().split(/\s+/).filter(Boolean).slice(0, 5)
+    const listed = this.store.listVisible(narrowed, {
+      limit: Math.max(1, Math.min(500, options.limit ?? 50)),
+      offset: Math.max(0, options.offset ?? 0),
+      terms,
+      ...(options.includeExpired ? { includeExpired: true } : {}),
+    })
+
+    // 兜底再判一次：SQL 表达不了的 owner 面等规则，逐条精确复核
+    const facts: Fact[] = []
+    for (const fact of listed.facts) {
+      const action = fact.status === 'pending' ? 'publish' : 'recall'
+      const decision = evaluate(this.policy, principal, action, {
+        scope: fact.scope,
+        classification: fact.classification,
+        owner: fact.owner,
+      })
+      if (decision.effect !== 'allow') {
+        trace.push({
+          factId: fact.id,
+          scope: fact.scope,
+          classification: fact.classification,
+          effect: 'deny',
+          ruleId: decision.ruleId,
+          reason: decision.reason,
+        })
+        continue
+      }
+      facts.push(fact)
+    }
+
+    this.audit({
+      principal,
+      action: 'browse',
+      scope: options.scope ?? null,
+      decision: { effect: 'allow', ruleId: null, reason: 'browse_visible_scope' },
+      query: options.query ?? null,
+      resultCount: facts.length,
+    })
+    return { facts, total: listed.total, trace }
+  }
+
   /** 召回：过滤在 SQL 里完成，应用层只打分裁剪并打决策轨迹 */
   recall(principal: Principal, request: RecallRequest): RecallResult {
     const result = recall(this.store, this.policy, principal, request, {
@@ -479,10 +707,16 @@ export class MemoryBackend {
     subject: string,
     predicate: string,
     asOf: number,
+    sessionScope?: string | null,
   ): { entries: Fact[]; trace: DecisionTraceEntry[] } {
     const trace: DecisionTraceEntry[] = []
     // 用 history 动作推导可查作用域：只对 recall 开放、对 history 不开放的作用域也要能查
-    const { filter } = buildRecallFilter(this.policy, principal, { query: subject, asOf }, 'history')
+    const { filter } = buildRecallFilter(
+      this.policy,
+      principal,
+      { query: subject, asOf, ...(sessionScope ? { sessionScope } : {}) },
+      'history',
+    )
     const allowed: Fact[] = []
     for (const scope of filter.scopes) {
       const rows = this.store.history(
@@ -498,7 +732,7 @@ export class MemoryBackend {
           scope: fact.scope,
           classification: fact.classification,
           owner: fact.owner,
-        })
+        }, sessionScope)
         if (decision.effect !== 'allow') {
           trace.push({
             factId: fact.id,

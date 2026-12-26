@@ -18,6 +18,12 @@ export interface RecallRequest {
   query: string
   /** 客户端请求的作用域，只是请求，权限由服务端收敛 */
   scope?: string | null
+  /**
+   * 调用方声明的会话作用域键（如 session:session-abc）。
+   * 给了它，会话层记忆只在本场会话内可见；不给就是旧行为（同一主体的所有会话互相可见）。
+   * 这是收窄不是放宽：不声明不会让谁多看到东西。
+   */
+  sessionScope?: string | null
   topK?: number
   asOf?: number | null
   /** token 预算 */
@@ -199,7 +205,7 @@ export function buildRecallFilter(
   /** 动作名：召回用 recall，历史视图用 history，作用域按动作分别推导 */
   action: string = 'recall',
 ): { filter: RecallFilter; denyAll: boolean } {
-  const perms = computeScopePermissions(policy, principal, action)
+  const perms = computeScopePermissions(policy, principal, action, request.sessionScope)
   const scopes = [...perms.scopes.entries()].map(([key, classes]) => {
     const parsed = parseScope(key)
     return {
@@ -233,6 +239,54 @@ export function buildRecallFilter(
   return { filter, denyAll: perms.denyAll }
 }
 
+/**
+ * 把可读范围收敛到指定作用域：客户端请求的作用域只是请求，
+ * 与可读作用域取交集，空集即拒。
+ *
+ * 管理台的浏览端点与召回共用这一份口径 ——
+ * 「能浏览」不会比「能召回」多看到一条。
+ */
+export function narrowToScope(filter: RecallFilter, scopeKey: string): RecallFilter | null {
+  const requested = parseScope(scopeKey)
+  if (!requested) return null
+  const allowedClasses = new Set<Classification>()
+  for (const s of filter.scopes) {
+    if (s.scopeType === requested.scopeType && s.scopeId === requested.scopeId) {
+      for (const c of s.classifications) allowedClasses.add(c)
+    }
+  }
+  for (const p of filter.scopePrefixes ?? []) {
+    if (requested.key.startsWith(p.prefix)) {
+      for (const c of p.classifications) allowedClasses.add(c)
+    }
+  }
+  for (const c of filter.wildcardClassifications ?? []) allowedClasses.add(c)
+  for (const c of filter.deniedClassifications ?? []) allowedClasses.delete(c)
+  if ((filter.deniedPrefixes ?? []).some((p) => requested.key.startsWith(p))) allowedClasses.clear()
+  if (
+    (filter.deniedScopes ?? []).some(
+      (s) => s.scopeType === requested.scopeType && s.scopeId === requested.scopeId,
+    )
+  ) {
+    allowedClasses.clear()
+  }
+  if (!allowedClasses.size) return null
+  return {
+    ...filter,
+    scopes: [
+      {
+        scopeType: requested.scopeType,
+        scopeId: requested.scopeId,
+        classifications: [...allowedClasses],
+      },
+    ],
+    wildcardClassifications: undefined,
+    scopePrefixes: undefined,
+    deniedScopes: [],
+    deniedPrefixes: undefined,
+  }
+}
+
 /** 时间衰减：半衰期 30 天 */
 export function timeDecay(createdAt: number, now: number = Date.now()): number {
   const ageDays = Math.max(0, (now - createdAt) / 86_400_000)
@@ -260,6 +314,7 @@ export function collectConflicts(
   policy: Policy,
   principal: Principal,
   fact: Fact,
+  sessionScope?: string | null,
 ): ConflictRef[] {
   if (!fact.subject || !fact.predicate) return []
   const others = store.listActiveBySubjectPredicate(principal.tenant, fact.subject, fact.predicate)
@@ -271,7 +326,7 @@ export function collectConflicts(
       scope: other.scope,
       classification: other.classification,
       owner: other.owner,
-    })
+    }, sessionScope)
     if (decision.effect !== 'allow') continue
     const otherValue = other.object ?? other.content
     if (otherValue === selfValue) continue
@@ -302,7 +357,9 @@ export function recall(
   const budgetTokens = request.budgetTokens ?? DEFAULT_BUDGET_TOKENS
   const trace: DecisionTraceEntry[] = []
 
-  const { filter, denyAll } = buildRecallFilter(policy, principal, request)
+  const built = buildRecallFilter(policy, principal, request)
+  let { filter } = built
+  const { denyAll } = built
   if (denyAll) {
     return { entries: [], trace, usedTokens: 0, budgetTokens, truncated: false, candidates: 0 }
   }
@@ -320,31 +377,10 @@ export function recall(
     return { entries: [], trace, usedTokens: 0, budgetTokens, truncated: false, candidates: 0 }
   }
   if (requested) {
-    // 客户端指定的作用域只是请求：取该作用域与可读权限的交集（显式 scope / 前缀通配 / 全局通配）
-    const allowedClasses = new Set<Classification>()
-    for (const s of filter.scopes) {
-      if (s.scopeType === requested.scopeType && s.scopeId === requested.scopeId) {
-        for (const c of s.classifications) allowedClasses.add(c)
-      }
-    }
-    for (const p of filter.scopePrefixes ?? []) {
-      if (requested.key.startsWith(p.prefix)) {
-        for (const c of p.classifications) allowedClasses.add(c)
-      }
-    }
-    for (const c of filter.wildcardClassifications ?? []) allowedClasses.add(c)
-    for (const c of filter.deniedClassifications ?? []) allowedClasses.delete(c)
-    if ((filter.deniedPrefixes ?? []).some((p) => requested.key.startsWith(p))) {
-      allowedClasses.clear()
-    }
-    if (
-      (filter.deniedScopes ?? []).some(
-        (s) => s.scopeType === requested.scopeType && s.scopeId === requested.scopeId,
-      )
-    ) {
-      allowedClasses.clear()
-    }
-    if (!allowedClasses.size) {
+    // 客户端指定的作用域只是请求：与可读权限取交集，空集即拒。
+    // 收敛逻辑与管理台浏览共用 narrowToScope —— 两处口径不许漂移。
+    const narrowed = narrowToScope(filter, requested.key)
+    if (!narrowed) {
       trace.push({
         factId: null,
         scope: requested.key,
@@ -354,18 +390,7 @@ export function recall(
       })
       return { entries: [], trace, usedTokens: 0, budgetTokens, truncated: false, candidates: 0 }
     }
-    // 请求了具体作用域就收敛到该作用域，不再被通配规则放大到全库
-    filter.scopes = [
-      {
-        scopeType: requested.scopeType,
-        scopeId: requested.scopeId,
-        classifications: [...allowedClasses],
-      },
-    ]
-    filter.wildcardClassifications = undefined
-    filter.scopePrefixes = undefined
-    filter.deniedScopes = []
-    filter.deniedPrefixes = undefined
+    filter = narrowed
   }
 
   const terms = buildSearchTerms(request.query)
@@ -455,7 +480,7 @@ export function recall(
       scope: fact.scope,
       classification: fact.classification,
       owner: fact.owner,
-    })
+    }, request.sessionScope)
     if (decision.effect !== 'allow') {
       trace.push({
         factId: fact.id,
@@ -487,7 +512,7 @@ export function recall(
         importance: Number(scores.importance.toFixed(4)),
       },
     }
-    const conflicts = collectConflicts(store, policy, principal, fact)
+    const conflicts = collectConflicts(store, policy, principal, fact, request.sessionScope)
     if (conflicts.length) entry.conflicts = conflicts
     if (collectAll) allEntries.push(entry)
     if (entries.length >= topK) continue

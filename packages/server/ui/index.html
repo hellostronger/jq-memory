@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>jq-memory 管理台</title>
+<style>
+  :root {
+    --bg: #0e1116; --panel: #161b22; --panel2: #1c2230; --line: #2a3240;
+    --fg: #e6edf3; --dim: #8b949e; --accent: #58a6ff;
+    --ok: #3fb950; --warn: #d29922; --bad: #f85149; --pub: #a371f7;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+    font: 14px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+  header { position: sticky; top: 0; z-index: 10; background: var(--panel);
+    border-bottom: 1px solid var(--line); padding: 10px 16px;
+    display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; letter-spacing: .5px; }
+  input, select, textarea, button { font: inherit; color: var(--fg);
+    background: var(--panel2); border: 1px solid var(--line); border-radius: 6px;
+    padding: 6px 10px; }
+  input:focus, select:focus, textarea:focus { outline: 1px solid var(--accent); }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+  button.danger { border-color: var(--bad); color: var(--bad); }
+  nav { display: flex; gap: 4px; margin-left: auto; }
+  nav button.active { background: var(--accent); border-color: var(--accent); color: #06121f; }
+  .tabs { display: flex; gap: 6px; padding: 12px 16px 0; }
+  .panel { display: none; padding: 12px 16px 32px; }
+  .panel.active { display: block; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  .grow { flex: 1; min-width: 180px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    padding: 12px 14px; margin-bottom: 8px; cursor: pointer; }
+  .card:hover { border-color: var(--accent); }
+  .card.sel { border-color: var(--accent); background: var(--panel2); }
+  .row { display: flex; gap: 8px; align-items: baseline; }
+  .content { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .meta { color: var(--dim); font-size: 12px; margin-top: 4px;
+    display: flex; gap: 10px; flex-wrap: wrap; }
+  .tag { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 11px;
+    border: 1px solid var(--line); color: var(--dim); }
+  .tag.ok { color: var(--ok); border-color: var(--ok); }
+  .tag.warn { color: var(--warn); border-color: var(--warn); }
+  .tag.bad { color: var(--bad); border-color: var(--bad); }
+  .tag.pub { color: var(--pub); border-color: var(--pub); }
+  .tag.acc { color: var(--accent); border-color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line);
+    vertical-align: top; }
+  th { color: var(--dim); font-weight: 500; }
+  pre { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px;
+    padding: 10px; overflow: auto; max-height: 340px; font-size: 12px; }
+  .kv { display: grid; grid-template-columns: 130px 1fr; gap: 4px 12px; }
+  .kv dt { color: var(--dim); }
+  .kv dd { margin: 0; overflow-wrap: anywhere; }
+  .side { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); gap: 14px; }
+  @media (max-width: 1000px) { .side { grid-template-columns: 1fr; } }
+  #msg { padding: 8px 16px; font-size: 13px; }
+  #msg.err { color: var(--bad); }
+  #msg.ok { color: var(--ok); }
+  .empty { color: var(--dim); padding: 24px; text-align: center; }
+  label.inline { display: flex; gap: 5px; align-items: center; color: var(--dim); font-size: 13px; }
+  .hint { color: var(--dim); font-size: 12px; }
+  code { background: var(--panel2); border: 1px solid var(--line); border-radius: 4px;
+    padding: 2px 6px; font-size: 12px; word-break: break-all; }
+</style>
+</head>
+<body>
+<header>
+  <h1>jq-memory 管理台</h1>
+  <input id="token" class="grow" type="password" placeholder="粘贴令牌（Authorization: Bearer）" />
+  <button id="connect" class="primary">连接</button>
+  <span id="who" class="hint"></span>
+  <nav>
+    <button data-tab="browse" class="active">浏览</button>
+    <button data-tab="write">写入</button>
+    <button data-tab="recall">召回</button>
+    <button data-tab="audit">审计</button>
+    <button data-tab="creds">凭据</button>
+  </nav>
+</header>
+<div id="msg"></div>
+<div class="tabs">
+  <button data-tab="browse" class="primary">记忆浏览</button>
+</div>
+<section id="p-browse" class="panel active">
+  <div class="side">
+    <div>
+      <div class="bar">
+        <input id="q" class="grow" placeholder="搜索内容 / subject / predicate" />
+        <input id="scope" placeholder="作用域（可空）" style="width:190px" />
+        <button id="search" class="primary">搜索</button>
+        <label class="inline"><input id="pend" type="checkbox" /> 含待批</label>
+        <label class="inline"><input id="exp" type="checkbox" /> 含失效</label>
+        <button id="prev">上一页</button>
+        <span id="pageinfo" class="hint"></span>
+        <button id="next">下一页</button>
+      </div>
+      <div id="list"></div>
+    </div>
+    <div>
+      <div id="detail"><div class="empty">选中左侧条目查看详情</div></div>
+    </div>
+  </div>
+</section>
+<section id="p-write" class="panel">
+  <div class="bar">
+    <input id="w-scope" placeholder="scope，如 project:correct_your_life" style="width:260px" />
+    <select id="w-kind"><option value="fact">fact</option><option value="preference">preference</option>
+      <option value="decision">decision</option><option value="procedure">procedure</option>
+      <option value="episode">episode</option></select>
+    <select id="w-class"><option value="internal">internal</option><option value="public">public</option>
+      <option value="secret">secret</option></select>
+  </div>
+  <div class="bar">
+    <input id="w-subject" placeholder="subject（可空）" style="width:200px" />
+    <input id="w-predicate" placeholder="predicate（可空）" style="width:200px" />
+    <input id="w-object" placeholder="object（可空）" style="width:200px" />
+  </div>
+  <textarea id="w-content" rows="4" style="width:100%" placeholder="内容"></textarea>
+  <div class="bar" style="margin-top:8px"><button id="w-save" class="primary">写入</button>
+    <span class="hint">同 subject+predicate 再写会顶替旧值（旧值留档可查）</span></div>
+  <pre id="w-out"></pre>
+</section>
+<section id="p-recall" class="panel">
+  <div class="bar">
+    <input id="r-q" class="grow" placeholder="召回查询" />
+    <input id="r-k" type="number" value="8" style="width:80px" title="top_k" />
+    <button id="r-go" class="primary">召回</button>
+  </div>
+  <pre id="r-out"></pre>
+</section>
+<section id="p-creds" class="panel">
+  <div class="bar">
+    <select id="c-principal" style="width:320px"></select>
+    <input id="c-tenant" placeholder="租户，如 t_acme" style="width:180px" />
+    <input id="c-label" class="grow" placeholder="用途标签，如 给张三的项目 agent" />
+    <button id="c-issue" class="primary">签发凭据</button>
+  </div>
+  <div class="hint" style="margin-bottom:10px">
+    角色来自 policy.yaml 的 principals，签发只是给某个已声明主体一张令牌；
+    令牌明文只出现这一次，库里只存哈希，吊销后立刻失效。需要 admin 权限。
+  </div>
+  <div id="c-issued"></div>
+  <div id="c-list"></div>
+</section>
+<section id="p-audit" class="panel">
+  <div class="bar"><button id="a-go" class="primary">拉取最近审计</button>
+    <span class="hint">审计权限由策略授予（service:auditor / admin）</span></div>
+  <div id="a-out"></div>
+</section>
+<script>
+var TOKEN = (function () {
+  try {
+    var u = new URLSearchParams(location.search).get("token");
+    if (u) { localStorage.setItem("jq_token", u); }
+    return localStorage.getItem("jq_token") || "";
+  } catch (e) { return ""; }
+})();
+var offset = 0, limit = 20, total = 0, selected = null;
+var el = function (id) { return document.getElementById(id); };
+el("token").value = TOKEN;
+function msg(text, kind) {
+  var m = el("msg"); m.textContent = text || ""; m.className = kind || "";
+}
+function api(path, opts) {
+  opts = opts || {};
+  var headers = { "content-type": "application/json" };
+  if (TOKEN) { headers["Authorization"] = "Bearer " + TOKEN; }
+  return fetch(path, {
+    method: opts.method || "GET",
+    headers: headers,
+    body: opts.body ? JSON.stringify(opts.body) : undefined
+  }).then(function (r) {
+    return r.text().then(function (t) {
+      var data;
+      try { data = t ? JSON.parse(t) : {}; } catch (e) { data = { raw: t }; }
+      if (!r.ok) {
+        var err = new Error((data && data.message) || ("HTTP " + r.status));
+        err.status = r.status; err.data = data;
+        throw err;
+      }
+      return data;
+    });
+  });
+}
+function cls(f) {
+  if (f.status === "pending") { return "warn"; }
+  if (f.status === "rejected") { return "bad"; }
+  if (f.valid_to) { return "bad"; }
+  return "ok";
+}
+function fmt(ts) {
+  if (!ts) { return "-"; }
+  var d = new Date(ts);
+  return isNaN(d.getTime()) ? String(ts) : d.toLocaleString("zh-CN");
+}
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c];
+  });
+}
+function connect() {
+  TOKEN = el("token").value.trim();
+  localStorage.setItem("jq_token", TOKEN);
+  api("/v1/whoami").then(function (w) {
+    el("who").textContent = w.principal + " · 可读 " + (w.readableScopes || []).join(",") +
+      " · 可写 " + (w.writableScopes || []).join(",") + " · 密级上限 " + w.maxClassification;
+    msg("已连接：" + w.principal, "ok");
+    load();
+  }).catch(function (e) {
+    el("who").textContent = "";
+    msg("连接失败：" + e.message, "err");
+  });
+}
+el("connect").onclick = connect;
+function load() {
+  var p = new URLSearchParams();
+  p.set("limit", String(limit)); p.set("offset", String(offset));
+  if (el("q").value.trim()) { p.set("q", el("q").value.trim()); }
+  if (el("scope").value.trim()) { p.set("scope", el("scope").value.trim()); }
+  if (el("pend").checked) { p.set("include_pending", "1"); }
+  if (el("exp").checked) { p.set("include_expired", "1"); }
+  api("/v1/memories?" + p.toString()).then(function (d) {
+    total = d.total || 0;
+    el("pageinfo").textContent = (offset + 1) + "-" + Math.min(offset + limit, total) + " / 共 " + total;
+    el("prev").disabled = offset <= 0;
+    el("next").disabled = offset + limit >= total;
+    var box = el("list");
+    if (!d.facts.length) { box.innerHTML = "<div class='empty'>没有可见条目</div>"; return; }
+    var h = "";
+    d.facts.forEach(function (f) {
+      h += "<div class='card' data-id='" + esc(f.id) + "'>";
+      h += "<div class='row'><div class='content'>" + esc(f.content) + "</div>";
+      h += "<span class='tag " + cls(f) + "'>" + esc(f.status) + "</span></div>";
+      h += "<div class='meta'>";
+      h += "<span class='tag acc'>" + esc(f.scope) + "</span>";
+      h += "<span class='tag " + (f.classification === "secret" ? "pub" : "") + "'>" + esc(f.classification) + "</span>";
+      h += "<span>属主 " + esc(f.owner) + "</span>";
+      h += "<span>" + esc(f.kind) + "</span>";
+      if (f.subject) { h += "<span>" + esc(f.subject) + " / " + esc(f.predicate) + (f.object ? " = " + esc(f.object) : "") + "</span>"; }
+      h += "<span>更新 " + fmt(f.updated_at) + "</span>";
+      h += "</div></div>";
+    });
+    box.innerHTML = h;
+    Array.prototype.forEach.call(box.querySelectorAll(".card"), function (c) {
+      c.onclick = function () { showDetail(c.getAttribute("data-id")); };
+    });
+  }).catch(function (e) { msg("读取失败：" + e.message, "err"); });
+}
+el("search").onclick = function () { offset = 0; load(); };
+el("prev").onclick = function () { offset = Math.max(0, offset - limit); load(); };
+el("next").onclick = function () { offset = offset + limit; load(); };
+function showDetail(id) {
+  selected = id;
+  Array.prototype.forEach.call(document.querySelectorAll(".card"), function (c) {
+    c.classList.toggle("sel", c.getAttribute("data-id") === id);
+  });
+  api("/v1/memories/" + encodeURIComponent(id)).then(function (d) {
+    var f = d.fact;
+    var h = "<dl class='kv'>";
+    h += "<dt>内容</dt><dd>" + esc(f.content) + "</dd>";
+    h += "<dt>作用域</dt><dd>" + esc(f.scope) + "</dd>";
+    h += "<dt>类型</dt><dd>" + esc(f.kind) + "</dd>";
+    h += "<dt>subject</dt><dd>" + esc(f.subject) + "</dd>";
+    h += "<dt>predicate</dt><dd>" + esc(f.predicate) + "</dd>";
+    h += "<dt>object</dt><dd>" + esc(f.object) + "</dd>";
+    h += "<dt>属主</dt><dd>" + esc(f.owner) + "</dd>";
+    h += "<dt>密级</dt><dd>" + esc(f.classification) + "</dd>";
+    h += "<dt>状态</dt><dd>" + esc(f.status) + (f.valid_to ? "（已于 " + fmt(f.valid_to) + " 失效）" : "") + "</dd>";
+    h += "<dt>置信度</dt><dd>" + esc(f.confidence) + "</dd>";
+    h += "<dt>重要度</dt><dd>" + esc(f.importance) + "</dd>";
+    h += "<dt>创建</dt><dd>" + fmt(f.created_at) + "</dd>";
+    h += "<dt>更新</dt><dd>" + fmt(f.updated_at) + "</dd>";
+    if (f.source_event) { h += "<dt>来源事件</dt><dd>" + esc(f.source_event) + "</dd>"; }
+    h += "</dl>";
+    if (d.superseded && d.superseded.length) {
+      h += "<h3>被顶替的旧值</h3><table><tr><th>内容</th><th>失效于</th></tr>";
+      d.superseded.forEach(function (s) {
+        h += "<tr><td>" + esc(s.content) + "</td><td>" + fmt(s.valid_to) + "</td></tr>";
+      });
+      h += "</table>";
+    }
+    if (d.supersedes && d.supersedes.length) {
+      h += "<h3>顶替了</h3><table><tr><th>内容</th></tr>";
+      d.supersedes.forEach(function (s) { h += "<tr><td>" + esc(s.content) + "</td></tr>"; });
+      h += "</table>";
+    }
+    h += "<div class='bar' style='margin-top:12px'>";
+    if (f.status === "pending") {
+      h += "<button class='primary' id='ap'>批准</button><button id='rj'>拒绝</button>";
+    }
+    h += "<button class='danger' id='del'>删除</button></div>";
+    el("detail").innerHTML = h;
+    if (el("ap")) { el("ap").onclick = function () { patch(id, { approve: true }); }; }
+    if (el("rj")) { el("rj").onclick = function () { patch(id, { reject: true }); }; }
+    el("del").onclick = function () {
+      if (!confirm("软删除这条记忆？")) { return; }
+      api("/v1/facts/" + encodeURIComponent(id), { method: "DELETE" }).then(function () {
+        msg("已软删除", "ok"); load();
+      }).catch(function (e) { msg("删除失败：" + e.message, "err"); });
+    };
+  }).catch(function (e) {
+    el("detail").innerHTML = "<div class='empty'>读取失败：" + esc(e.message) + "</div>";
+  });
+}
+function patch(id, body) {
+  api("/v1/facts/" + encodeURIComponent(id), { method: "PATCH", body: body }).then(function () {
+    msg("已处理", "ok"); load(); showDetail(id);
+  }).catch(function (e) { msg("操作失败：" + e.message, "err"); });
+}
+el("w-save").onclick = function () {
+  var body = {
+    scope: el("w-scope").value.trim(),
+    content: el("w-content").value,
+    kind: el("w-kind").value,
+    classification: el("w-class").value
+  };
+  if (el("w-subject").value.trim()) { body.subject = el("w-subject").value.trim(); }
+  if (el("w-predicate").value.trim()) { body.predicate = el("w-predicate").value.trim(); }
+  if (el("w-object").value.trim()) { body.object = el("w-object").value.trim(); }
+  api("/v1/facts", { method: "POST", body: body }).then(function (d) {
+    el("w-out").textContent = JSON.stringify(d, null, 2);
+    msg("写入完成（status=" + d.status + "）", "ok");
+  }).catch(function (e) {
+    el("w-out").textContent = JSON.stringify(e.data || { message: e.message }, null, 2);
+    msg("写入失败：" + e.message, "err");
+  });
+}
+el("r-go").onclick = function () {
+  api("/v1/recall", { method: "POST", body: { query: el("r-q").value, top_k: Number(el("r-k").value) || 8 } })
+    .then(function (d) { el("r-out").textContent = JSON.stringify(d, null, 2); })
+    .catch(function (e) { el("r-out").textContent = JSON.stringify(e.data || { message: e.message }, null, 2); });
+};
+el("a-go").onclick = function () {
+  api("/v1/audit?limit=100").then(function (d) {
+    if (!d.records || !d.records.length) { el("a-out").innerHTML = "<div class='empty'>没有审计记录</div>"; return; }
+    var h = "<table><tr><th>时间</th><th>主体</th><th>动作</th><th>作用域</th><th>结果</th><th>规则</th><th>条数</th><th>查询</th></tr>";
+    d.records.forEach(function (r) {
+      // 审计端点返回 camelCase（ruleId/resultCount），历史导出可能是 snake_case，两个都认
+      var rule = r.ruleId != null ? r.ruleId : r.rule_id;
+      var count = r.resultCount != null ? r.resultCount : r.result_count;
+      h += "<tr><td>" + fmt(r.at) + "</td><td>" + esc(r.principal) + "</td><td>" + esc(r.action) +
+        "</td><td>" + esc(r.scope) + "</td><td>" + esc(r.effect) + "</td><td>" + esc(rule) +
+        "</td><td>" + esc(count) + "</td><td>" + esc(r.query) + "</td></tr>";
+    });
+    el("a-out").innerHTML = h + "</table>";
+  }).catch(function (e) {
+    el("a-out").innerHTML = "<div class='empty'>" + esc(e.message) + "</div>";
+    msg("审计读取失败：" + e.message, "err");
+  });
+};
+function loadPrincipals() {
+  api("/v1/policy/principals").then(function (d) {
+    var sel = el("c-principal");
+    sel.innerHTML = "";
+    (d.principals || []).forEach(function (p) {
+      var o = document.createElement("option");
+      o.value = p.id;
+      o.textContent = p.id + "（" + p.kind + " · " + ((p.roles || []).join("/") || "无角色") + "）";
+      sel.appendChild(o);
+    });
+    if (!sel.options.length) { msg("策略里没有可派发的主体", "err"); }
+  }).catch(function (e) { msg("读取主体清单失败：" + e.message, "err"); });
+}
+function loadCreds() {
+  api("/v1/credentials").then(function (d) {
+    var list = d.credentials || [];
+    if (!list.length) { el("c-list").innerHTML = "<div class='empty'>还没有派发过凭据</div>"; return; }
+    var h = "<table><tr><th>标签</th><th>被授权人</th><th>租户</th><th>签发</th><th>最近使用</th><th>状态</th><th></th></tr>";
+    list.forEach(function (c) {
+      h += "<tr><td>" + esc(c.label) + "</td><td>" + esc(c.principal_id) + "</td><td>" + esc(c.tenant) +
+        "</td><td>" + fmt(c.created_at) + "</td><td>" + fmt(c.last_used_at) + "</td><td>" +
+        (c.revoked_at ? "<span class='tag bad'>已吊销</span>" : "<span class='tag ok'>有效</span>") +
+        "</td><td>" + (c.revoked_at ? "" : "<button class='danger' data-revoke='" + esc(c.id) + "'>吊销</button>") + "</td></tr>";
+    });
+    el("c-list").innerHTML = h + "</table>";
+    Array.prototype.forEach.call(el("c-list").querySelectorAll("[data-revoke]"), function (b) {
+      b.onclick = function () {
+        var id = b.getAttribute("data-revoke");
+        if (!confirm("吊销这张凭据？吊销后立刻失效。")) { return; }
+        api("/v1/credentials/" + encodeURIComponent(id), { method: "DELETE" }).then(function () {
+          msg("已吊销", "ok"); loadCreds();
+        }).catch(function (e) { msg("吊销失败：" + e.message, "err"); });
+      };
+    });
+  }).catch(function (e) {
+    el("c-list").innerHTML = "<div class='empty'>" + esc(e.message) + "</div>";
+  });
+}
+el("c-issue").onclick = function () {
+  var body = {
+    principal_id: el("c-principal").value,
+    tenant: el("c-tenant").value.trim(),
+    label: el("c-label").value.trim()
+  };
+  if (!body.principal_id) { msg("先选一个被授权主体", "err"); return; }
+  api("/v1/credentials", { method: "POST", body: body }).then(function (d) {
+    el("c-issued").innerHTML =
+      "<div class='card' style='cursor:default'><div class='row'><div class='content'>" +
+      "<b>令牌（只显示这一次，库里只存哈希）：</b><br><code>" + esc(d.token) + "</code></div></div>" +
+      "<div class='meta'><span class='tag acc'>" + esc(d.principal_id) + "</span><span class='tag'>" + esc(d.tenant) + "</span>" +
+      "<button id='c-copy'>复制</button><button id='c-clear' class='danger'>我已保存，隐藏</button></div></div>";
+    el("c-copy").onclick = function () {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(d.token).then(function () { msg("已复制到剪贴板", "ok"); });
+      } else { msg("浏览器不允许自动复制，请手动选中复制", "err"); }
+    };
+    el("c-clear").onclick = function () { el("c-issued").innerHTML = ""; };
+    msg("已签发：令牌明文只出现这一次", "ok");
+    loadCreds();
+  }).catch(function (e) {
+    msg("签发失败：" + e.message, "err");
+  });
+};
+Array.prototype.forEach.call(document.querySelectorAll("[data-tab]"), function (b) {
+  b.onclick = function () {
+    var t = b.getAttribute("data-tab");
+    Array.prototype.forEach.call(document.querySelectorAll(".panel"), function (p) {
+      p.classList.toggle("active", p.id === "p-" + t);
+    });
+    if (t === "creds") { loadPrincipals(); loadCreds(); }
+  };
+});
+if (TOKEN) { connect(); }
+</script>
+</body>
+</html>

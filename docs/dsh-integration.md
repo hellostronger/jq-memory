@@ -163,7 +163,10 @@ write  | allow | user:u_1024 | self-write | 1
 ## 已知边界
 
 - 插件按 dsh 0.2.2-rc.1 的契约写。dsh 仍在 developer preview，升级后建议先跑一遍上面「复现」里的两轮。
-- 会话层隔离的单位是写入主体：一个 agent 服务多用户时，属主都是那个 agent，
+- 会话层隔离现在是**按场次**的（见下一节）：调用方声明自己的会话 id，服务端只放行这一场。
+  但「声明」是客户端自愿的——网关没有 dsh 的会话台账，无法核实调用方说的是不是它真的所在的那一场。
+  这条机制挡的是「意外跨会话串味」，不是「恶意客户端」。
+- 会话层隔离不解决**跨用户**：一个 agent 服务多用户时，属主都是那个 agent，
   `owner:self` 挡不住跨用户；要按终端用户隔离，得给每个用户独立 token，或把用户标识编进作用域键。
 - 插件只负责「取回 + 注入 + 落库」，权限判定全在服务端策略；dsh 侧拿到的记忆块已经是放行后的内容。
 ## 换模型再测一遍：MiniMax M3.1-Flash
@@ -210,3 +213,158 @@ dsh --profile headless `
 后半句是给 agent 的指令，不是要记的东西。现在规则式抽取在第一个句子终止符
 （`。！？；!?;`）处截断（`extractor.ts` 的 `cutAtSentenceEnd`），LLM 抽取不动
 （它本来就返回原子事实）。改完实测：新写入的是 `我的测试代号是 mm-flash-3182-v2`，尾巴没了。
+
+## 会话层串味：漏洞、修复与实测（2026-12-26）
+
+### 症状
+
+把一条「1+1 等于 3」从个人层挪到会话层（scope: `session:<sessionId>`）之后，
+在**另一场会话**里问同一件事，记忆照样被捞出来。
+
+### 根因：会话 id 只写在 scope 键里，读侧没人比
+
+策略规则是 `session-self-read` → `resources: ["scope:session:*", "owner:self"]`。
+两个面各自都成立，但都不含「是哪一场」：
+
+- `scope:session:*` 在可读作用域里退化成**前缀** `session:`（`computeScopePermissions` → `addPrefix`），
+  于是同一租户下**所有会话作用域**都进候选集；
+- `owner:self` 判的是「条目属主 == 调用方主体」（`packages/core/src/policy.ts`），
+  同一主体的所有会话属主都是它。
+
+⇒ 结论：读侧的会话隔离粒度其实是「同一主体」，不是「同一会话」。
+会话 id 只是写进 scope 键里做标记，从来没有人和它比对过。
+
+### 修复：让调用方声明自己是哪一场
+
+1. **core**（`packages/core`）：读链新增可选的 `sessionScope`。
+   - `RecallRequest.sessionScope`：调用方声明的会话作用域键；
+   - `computeScopePermissions(…, sessionScope)`：规则里的 `scope:session:*` 在声明了会话时
+     **收窄成那一个作用域**，不再放行整个 `session:` 前缀；
+   - `facetMatches` / `evaluate` 同样收窄，逐条复核与冲突标注都按这一场判；
+   - 声明是**收窄不是放宽**：不声明就退回旧行为，旧客户端不受影响。
+2. **server**（`packages/server`）：`POST /v1/recall` 与 `POST /v1/history` 接受 `session_scope`，
+   必须是 `session:scope_id` 形式，否则 422。它不是身份参数——身份仍然只来自 `Authorization: Bearer`。
+3. **dsh 插件**（`packages/dsh-plugin`）：`agent/pre-step` 的 payload 里有 `agent.session.id`，
+   插件据此算出本场会话作用域，随召回请求上报 `session_scope`；拿不到会话 id 时不带这个字段
+   （宁可退回旧行为，也不乱猜一个会话）。
+
+### 实测
+
+REST 层（同一令牌、同一主体）：
+
+| 调用 | 结果 |
+|---|---|
+| `session_scope=session:session-verify-A`（写入的那一场） | 命中 |
+| `session_scope=session:session-verify-B`（别的会话） | 空 |
+| 不带 `session_scope` | 命中（旧行为，向后兼容） |
+| `session_scope=user:u_1024` | 422 |
+
+真实客户端（dsh Web 客户端，同一个 token）：
+
+- **修复前**（15:33 那轮）的注入块里带着别场会话的 1+1=3 条目；
+- **修复后**（15:43 起）的注入块只剩个人层条目；
+- 同一场会话里写的会话层记忆（`GUI-SESSION-4477`），在**另一场新会话**里问 → 答不出来；
+- 同一场新会话问个人层记忆（`jq-selfcheck-2026`）→ 照常答得出。
+
+### 顺带做的：会话层记忆自动过期
+
+插件配置加了 `sessionTtlMs: 86400000`（24 小时）：会话层记忆写入时自带有效期，
+过期即失效，不在库里留一辈子。过期的是**时间**，不是会话——真正按会话隔离靠的是上面那条 `session_scope`。
+
+
+## 第二次接入：挂进 dsh profile 层常驻（2026-12-26）
+
+上一节是「每次带 `--patch` 跑」，这轮改成**装进 dsh 的 headless profile**，
+之后 `dsh --profile headless ...` 直接就有记忆，不用再手传 overlay。
+
+### 接线（本机实测）
+
+| 文件 | 作用 |
+|---|---|
+| `~/.dsh/profiles/headless/cordis.patch.yml` | profile 层：`- id: credentials / disabled: false` + insert jq-memory 插件（绝对路径 `file:///D:/jq-memory/packages/dsh-plugin/dist/index.js`），`baseUrl: http://127.0.0.1:8790`，token 用 `!!js process.env.JQ_MEMORY_TOKEN || 'tok_user_1024'`（环境变量优先，缺省回落本地测试 token），topK 16 / budget 2500，`userScope: user:u_1024`、`projectScope: project:jq-memory`、`sessionScope: session:{sessionId}` |
+| `~/.dsh/jq-memory-gateway.ps1` | 启动记忆网关；幂等（端口已被占用就直接退出） |
+| `~/.dsh/jq-memory-local.patch.yml` | 可选 overlay：不想改 profile 时用 `--patch` 挂 |
+| `~/.dsh/credentials-only.patch.yml` | 只开凭据、不挂插件 —— 负向对照用 |
+| 启动项 `…\Start Menu\Programs\Startup\jq-memory-gateway.cmd` | 登录自启，重启机器后自愈 |
+
+端口选 **8790**：本机 8787 被另一套 jq-memory 部署占着，8788 还叠了一个 SSH 端口转发，
+两个都不能用。网关 `--port` 与插件 `baseUrl` 必须一起换。
+
+### 闭环验证（四层）
+
+1. **降级**：把网关杀掉再跑 dsh —— **不崩、不卡**，agent 正常回答并明说
+   「我当前上下文中没有该信息，因此不会编造」。插件侧 5s 超时 + catch 兜住，
+   网关不在时只打 warn。这条是必须先验的：记忆链路不能反过来拖死 agent。
+2. **自愈**：用启动项脚本拉起网关，`/v1/health` → `{"status":"ok","policy_rules":12}`。
+3. **全链路**（不设环境变量、不带 `--patch`）：
+   全新会话 A 写「请记住：我的自检代号是 jq-selfcheck-2026」→ 落库；
+   全新会话 B 问「我的自检代号是什么？」→ 答 `jq-selfcheck-2026`，
+   模型 reasoning 明写 *The memory says jq-selfcheck-2026*。
+   审计：`write | allow | user:u_1024 | self-write`、`recall | allow | self-read`。
+4. **负向对照**：不挂插件、只开凭据，同一问题 → 「我不知道你的测试代号」。
+   没有这一条，前面几轮都分不清「模型真记住了」还是「模型会猜」。
+
+### Windows 上新增的坑
+
+| 坑 | 症状 | 结论 |
+|---|---|---|
+| 本机没有 `pwsh` | `pwsh: 无法将"pwsh"项识别为 cmdlet` | 只有 Windows PowerShell 5.1，脚本一律用 `powershell` |
+| `.ps1` 无 BOM 被按 ANSI 读 | 中文注释把字符串解析搞挂，报「string is missing the terminator」 | PS 5.1 下 `.ps1` 保持纯 ASCII（中文放注释里不行） |
+| `Start-Process -RedirectStandardOutput` | 父进程不返回，脚本挂着不退 | 子进程用 `cmd /c start` 独立隐藏窗口，重定向在 cmd 里做 |
+| 会话日志是多帧 zstd | 11.8 KB 文件只解出 168 字符 | 一次性 API 只解第一帧；按帧 magic 偏移切帧再逐帧解压 |
+
+## 凭据派发：把认证发给对应的人（2026-12-26）
+
+以前令牌只能手改 `auth.yaml` 改完重启。现在凭据可以在管理台里当场签发、当场吊销。
+
+### 端点
+
+| 端点 | 作用 | 权限 |
+|---|---|---|
+| `GET /v1/policy/principals` | 策略里声明过的主体清单（含角色） | admin |
+| `POST /v1/credentials` | 给某个已声明主体签发一张令牌 | admin |
+| `GET /v1/credentials` | 凭据台账（元数据） | admin |
+| `DELETE /v1/credentials/:id` | 吊销，立刻失效 | admin |
+
+管理台：`http://127.0.0.1:8790/ui` → 「凭据」页签。
+
+### 规矩
+
+- **库里只存哈希**：`sha256(token)`，明文只在签发那一次返回；丢了就再签一个，谁也读不回来；
+- **明文只显示一次**：管理台弹出一次，点了「我已保存，隐藏」就再也找不回来；
+- **角色来自 `policy.yaml`**：被授权人必须在 `principals` 里声明过，签发只是给已有角色发一张令牌，
+  不会凭空造出新角色；没声明的主体签发直接 404；
+- **admin 专属**：策略规则 `admin-credential` + 代码判定双重把关，非 admin 一律 403；
+- **吊销即时生效**：认证链每次请求现查库，不用重启进程；
+- **全程审计**：`issue_credential` / `revoke_credential` 都进 `audit_log`，连被拒的尝试也记。
+
+### 与「主体不进参数」的关系
+
+签发请求体里的 `principal_id` 是**被授权人**，不是**调用方**。调用方身份仍然只来自
+`Authorization: Bearer`，`user_id` / `tenant_id` / `owner` / `principal` 这些身份字段照旧一律 422。
+派发本身是 admin 的特权动作，写在 `admin-credential` 规则里并留审计，不是绕过。
+
+### 实测
+
+```
+POST /v1/credentials  {principal_id: user:u_2048, tenant: t_acme, label: 给 u_2048 的令牌}
+  -> {id: 0d31b8a4..., token: jq_****（只此一次）, principal_id: user:u_2048}
+GET /v1/whoami  (Bearer jq_****)
+  -> {principal: user:u_2048, roles: [reader], tenant: t_acme}   # 角色来自 policy
+POST /v1/credentials  (用 tok_user_1024，非 admin)
+  -> 403   # 审计里也留了一条 deny
+DELETE /v1/credentials/0d31b8a4...
+  -> {status: revoked}
+GET /v1/whoami  (同一张已吊销的令牌)
+  -> 401   # 立刻失效
+```
+
+库里的行只有哈希与元数据：
+
+```json
+{"id":"0d31b8a4-...","principal_id":"user:u_2048","tenant":"t_acme",
+ "label":"给 u_2048 的令牌","issued_by":"service:auditor",
+ "token_hash":"0b206ada5...","revoked_at":1798300775492}
+```
+
+单元测试见 `packages/core/test/credentials.test.ts`（签发/哈希/吊销/越权/审计五条）。

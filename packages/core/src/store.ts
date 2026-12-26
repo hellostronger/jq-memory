@@ -4,6 +4,7 @@ import type {
   AuditRecord,
   ChangeRecord,
   Classification,
+  Credential,
   Fact,
   FactStatus,
   RecallFilter,
@@ -114,6 +115,19 @@ END`,
   key   TEXT PRIMARY KEY,
   value TEXT
 )`,
+  // 凭据台账：只存哈希，明文只在签发那一次交给管理员
+  `CREATE TABLE IF NOT EXISTS credentials (
+  id            TEXT PRIMARY KEY,
+  token_hash    TEXT NOT NULL UNIQUE,
+  principal_id  TEXT NOT NULL,
+  tenant        TEXT NOT NULL,
+  label         TEXT NOT NULL DEFAULT '',
+  issued_by     TEXT NOT NULL,
+  created_at    INTEGER NOT NULL,
+  last_used_at  INTEGER,
+  revoked_at    INTEGER
+)`,
+  `CREATE INDEX IF NOT EXISTS credentials_principal ON credentials (principal_id)`,
 ].join(';\n')
 
 export interface StoredRow {
@@ -147,6 +161,32 @@ export interface StoredRow {
   vec_vector?: Uint8Array | null
   vec_dim?: number | null
   vec_model?: string | null
+}
+
+export interface CredentialRow {
+  id: string
+  token_hash: string
+  principal_id: string
+  tenant: string
+  label: string
+  issued_by: string
+  created_at: number
+  last_used_at: number | null
+  revoked_at: number | null
+}
+
+export function rowToCredential(row: CredentialRow): Credential {
+  return {
+    id: row.id,
+    tokenHash: row.token_hash,
+    principalId: row.principal_id,
+    tenant: row.tenant,
+    label: row.label,
+    issuedBy: row.issued_by,
+    createdAt: row.created_at,
+    lastUsedAt: row.last_used_at ?? null,
+    revokedAt: row.revoked_at ?? null,
+  }
 }
 
 export function rowToFact(row: StoredRow): Fact {
@@ -202,8 +242,24 @@ export interface WhereClause {
   params: unknown[]
 }
 
+/** WHERE 的可选形态。缺省与召回完全一致（只取当前有效的 active 条目） */
+export interface FilterWhereOptions {
+  /**
+   * 要纳入的状态。缺省 ['active']。
+   * 管理台浏览「待批」条目时显式传 ['active','pending']。
+   */
+  statuses?: FactStatus[]
+  /**
+   * 是否把已失效（valid_to 非空，即被顶替或被标失效）的旧版本也纳入。缺省 false。
+   */
+  includeExpired?: boolean
+}
+
 /** 把策略推导出的过滤条件翻译成 SQL 片段（权限与失效过滤同在一条 WHERE 里） */
-export function buildFilterWhere(filter: RecallFilter): WhereClause {
+export function buildFilterWhere(
+  filter: RecallFilter,
+  options: FilterWhereOptions = {},
+): WhereClause {
   const allowed: string[] = []
   const denied: string[] = []
   const params: unknown[] = []
@@ -256,11 +312,21 @@ export function buildFilterWhere(filter: RecallFilter): WhereClause {
   if (filter.validAt != null) {
     sql += ' AND m.valid_from <= ? AND (m.valid_to IS NULL OR m.valid_to > ?)'
     params.push(filter.validAt, filter.validAt)
-  } else {
+  } else if (!options.includeExpired) {
     sql += ' AND m.valid_to IS NULL'
   }
 
-  sql += " AND m.deleted_at IS NULL AND m.status = 'active'"
+  // 状态维度：默认只取 active（与召回完全一致）。
+  // 管理台要浏览待批条目时显式传 ['active','pending']。
+  const statuses = options.statuses ?? (filter.includePending ? ['active', 'pending'] : ['active'])
+  sql += ' AND m.deleted_at IS NULL'
+  if (statuses.length === 1) {
+    sql += ' AND m.status = ?'
+    params.push(statuses[0]!)
+  } else {
+    sql += ' AND m.status IN (' + statuses.map(() => '?').join(', ') + ')'
+    params.push(...statuses)
+  }
   if (filter.minConfidence != null) {
     sql += ' AND m.confidence >= ?'
     params.push(filter.minConfidence)
@@ -675,6 +741,81 @@ export class MemoryStore {
     return rows.map(rowToFact)
   }
 
+  /**
+   * 浏览模式：列出主体可见的条目（管理台用）。
+   *
+   * 权限过滤与召回同源：每个分组都走 buildFilterWhere，作用域、密级、租户、
+   * 状态全部收敛在同一条 SQL 的 WHERE 里；多分组用 OR 拼在同一条语句里。
+   * ⇒ 浏览不会看到召回看不到的东西。
+   */
+  listVisible(
+    groups: Array<{ filter: RecallFilter; statuses?: FactStatus[] }>,
+    options: {
+      limit?: number
+      offset?: number
+      /** 关键词：content / subject / predicate / object 任一命中 */
+      terms?: string[]
+      subject?: string
+      predicate?: string
+      includeExpired?: boolean
+    } = {},
+  ): { facts: Fact[]; total: number } {
+    const fragments: string[] = []
+    const fragmentParams: unknown[] = []
+    for (const group of groups) {
+      const where = buildFilterWhere(group.filter, {
+        ...(group.statuses ? { statuses: group.statuses } : {}),
+        ...(options.includeExpired ? { includeExpired: true } : {}),
+      })
+      fragments.push('(' + where.sql + ')')
+      fragmentParams.push(...where.params)
+    }
+    if (!fragments.length) return { facts: [], total: 0 }
+
+    const extra: string[] = []
+    const extraParams: unknown[] = []
+    if (options.subject) {
+      extra.push('m.subject = ?')
+      extraParams.push(options.subject)
+    }
+    if (options.predicate) {
+      extra.push('m.predicate = ?')
+      extraParams.push(options.predicate)
+    }
+    const terms = (options.terms ?? []).filter((t) => t.trim().length)
+    if (terms.length) {
+      extra.push(
+        '(' +
+          terms
+            .map(() => '(m.content LIKE ? OR m.subject LIKE ? OR m.predicate LIKE ? OR m.object LIKE ?)')
+            .join(' OR ') +
+          ')',
+      )
+      for (const term of terms) {
+        const like = '%' + term + '%'
+        extraParams.push(like, like, like, like)
+      }
+    }
+
+    // ⚠️ OR 组必须整体加括号：'A OR B AND c' 会被解析成 'A OR (B AND c)'，
+    // extra 条件就只作用于最后一个分支 ⇒ 等于对另一分支放行。
+    const whereSql =
+      '(' + fragments.join(' OR ') + ')' + (extra.length ? ' AND ' + extra.join(' AND ') : '')
+    const params = [...fragmentParams, ...extraParams]
+
+    const counted = this.stmt('SELECT COUNT(*) AS n FROM memory m WHERE ' + whereSql).get(
+      ...params,
+    ) as { n: number } | undefined
+    const total = Number(counted?.n ?? 0)
+
+    const limit = Math.max(1, Math.min(1000, options.limit ?? 100))
+    const offset = Math.max(0, options.offset ?? 0)
+    const rows = this.stmt(
+      'SELECT m.* FROM memory m WHERE ' + whereSql + ' ORDER BY m.updated_at DESC LIMIT ? OFFSET ?',
+    ).all(...params, limit, offset) as unknown as StoredRow[]
+    return { facts: rows.map(rowToFact), total }
+  }
+
   listFacts(filter: {
     tenantId: string
     scopeType?: ScopeType
@@ -736,6 +877,53 @@ export class MemoryStore {
       record.resultCount ?? null,
       record.trace ?? null,
     )
+  }
+
+  insertCredential(rec: Credential): void {
+    this.stmt(
+      'INSERT INTO credentials (id, token_hash, principal_id, tenant, label, issued_by, created_at, last_used_at, revoked_at)' +
+        ' VALUES (?,?,?,?,?,?,?,?,?)',
+    ).run(
+      rec.id,
+      rec.tokenHash,
+      rec.principalId,
+      rec.tenant,
+      rec.label,
+      rec.issuedBy,
+      rec.createdAt,
+      rec.lastUsedAt ?? null,
+      rec.revokedAt ?? null,
+    )
+  }
+
+  findCredentialByHash(tokenHash: string): Credential | undefined {
+    const row = this.stmt('SELECT * FROM credentials WHERE token_hash = ?').get(tokenHash) as
+      | unknown
+      | undefined
+    return row ? rowToCredential(row as CredentialRow) : undefined
+  }
+
+  getCredential(id: string): Credential | undefined {
+    const row = this.stmt('SELECT * FROM credentials WHERE id = ?').get(id) as unknown as undefined
+    return row ? rowToCredential(row as CredentialRow) : undefined
+  }
+
+  listCredentials(tenantId: string): Credential[] {
+    const rows = this.stmt(
+      'SELECT * FROM credentials WHERE tenant = ? ORDER BY created_at DESC',
+    ).all(tenantId) as unknown as CredentialRow[]
+    return rows.map(rowToCredential)
+  }
+
+  revokeCredential(id: string, at: number): Credential | undefined {
+    if (!this.getCredential(id)) return undefined
+    this.stmt('UPDATE credentials SET revoked_at = ? WHERE id = ?').run(at, id)
+    return this.getCredential(id)
+  }
+
+  /** 最近一次使用时间：让管理员看得���「这张凭据到底用没在用」 */
+  touchCredential(tokenHash: string, at: number): void {
+    this.stmt('UPDATE credentials SET last_used_at = ? WHERE token_hash = ?').run(at, tokenHash)
   }
 
   queryAudit(filter: {
@@ -951,6 +1139,7 @@ export type Store = Pick<
   | 'countByClassification'
   | 'history'
   | 'listFacts'
+  | 'listVisible'
   | 'provenance'
   | 'insertAudit'
   | 'queryAudit'
@@ -964,4 +1153,10 @@ export type Store = Pick<
   | 'setSyncState'
   | 'maxClock'
   | 'lastChangeSeq'
+  | 'insertCredential'
+  | 'findCredentialByHash'
+  | 'getCredential'
+  | 'listCredentials'
+  | 'revokeCredential'
+  | 'touchCredential'
 >

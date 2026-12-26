@@ -16,10 +16,38 @@ export type PolicyAction =
   | 'audit'
   | 'policy_check'
   | 'whoami'
+  /** 管理台浏览：只读，权限基础是 recall/publish 作用域 */
+  | 'browse'
   /** 多端同步：推送/拉取变更 */
   | 'sync'
+  /** 凭据派发：签发 / 吊销 / 查看（admin 专属） */
+  | 'issue_credential'
+  | 'revoke_credential'
+  | 'list_credentials'
 
 export type Classification = 'public' | 'internal' | 'secret'
+
+/**
+ * 凭据（令牌）台账。
+ *
+ * 库里只存哈希：明文只在签发那一次交给管理员，之后谁也读不出来
+ * （包括管理员自己）。丢了就再签一个，不存在「看一眼还能找回」。
+ */
+export interface Credential {
+  id: string
+  /** sha256(token) 的十六进制；不存明文 */
+  tokenHash: string
+  /** 被授权主体（policy.yaml 里声明过的） */
+  principalId: string
+  tenant: string
+  /** 用途标签，如 "给张三的项目 agent" */
+  label: string
+  /** 签发人（管理员主体 id） */
+  issuedBy: string
+  createdAt: number
+  lastUsedAt: number | null
+  revokedAt: number | null
+}
 
 export interface Principal {
   /** 主体 ID，如 agent:coder-1 / user:u_1024 */

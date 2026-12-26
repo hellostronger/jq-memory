@@ -61,9 +61,18 @@ export function resolvePrincipal(
   token: string | null,
   policy: Policy,
   auth: AuthConfig,
+  /**
+   * 可选的凭据台账查询（派发出来的令牌存在库里，不是 yaml 里的静态绑定）。
+   * 查得到就用它当绑定；已吊销的凭据查不到，等价于没有这个令牌。
+   */
+  lookupCredential?: (token: string) => { principalId: string; tenant: string } | null,
 ): Principal | null {
   if (!token) return null
-  const binding = auth.tokens[token]
+  let binding = auth.tokens[token]
+  if (!binding && lookupCredential) {
+    const found = lookupCredential(token)
+    if (found) binding = { principal: found.principalId, tenant: found.tenant }
+  }
   if (!binding) return null
   const declared = policy.principals.find((p) => p.id === binding.principal)
   const kind = declared?.kind ?? 'service'

@@ -95,8 +95,18 @@ rules:
     actions: [sync]
     resources: ["*"]
 
+  # 9b. 凭据派发：只有 admin 能签发/吊销/查看凭据台账。
+  #     派发出来的令牌只存哈希，明文仅签发时返回一次；吊销后立刻失效。
+  - id: admin-credential
+    effect: allow
+    principals: ["role:admin"]
+    actions: [issue_credential, revoke_credential, list_credentials]
+    resources: ["*"]
+
   # 10. 会话层：本会话的临时记忆，只对本会话的主人可见。
   #     owner:self 是动态面：条目属主 == 当前主体（不用给每个主体写一条规则）。
+  #     scope:session:* 在调用方声明了自己的会话（/v1/recall 的 session_scope）时，
+  #     只放行那一场；不声明就退回「同一主体的所有会话互相可见」。
   #     resources 是合取：scope 前缀圈定「会话层」，owner 圈定「我的」。
   #     少了 owner 这一半，scope:session:* 会让所有主体读到所有会话的记忆（实测串味）。
   - id: session-self-read

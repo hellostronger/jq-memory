@@ -1,8 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import {
   BackendError,
   MemoryBackend,
   extractBearerToken,
+  parseScope,
   renderMemoryBlock,
   MEMORY_BLOCK_HEADER,
   type MemoryBlockStyle,
@@ -102,6 +105,18 @@ function num(value: unknown): number | undefined {
 
 function str(value: unknown): string | undefined {
   return typeof value === 'string' && value.length ? value : undefined
+}
+
+/**
+ * session_scope 必须是 session:scope_id 形式。
+ * 它是调用方声明的「我这一场会话」，只用来把会话层记忆收窄到这一场，
+ * 不是身份参数（身份仍然只来自 Authorization: Bearer）。
+ */
+function assertSessionScope(value: string): void {
+  const parsed = parseScope(value)
+  if (!parsed || parsed.scopeType !== 'session') {
+    throw new BackendError('invalid', 'session_scope 必须是 session:scope_id 形式')
+  }
 }
 
 export function createApp(options: AppOptions) {
@@ -211,6 +226,61 @@ export function createApp(options: AppOptions) {
     return { id: fact.id, deleted_at: fact.deletedAt ?? null, status: fact.status }
   })
 
+  // ---- 按 scope 退役：这场对话没了，它的记忆一次性退场 ----
+  // 回收的单位是作用域：一次判定、一次审计、一次清理。
+  // 会话层不用 TTL：会话是持久的，scope 键不变，记忆就该一直在。
+  route('POST', '/v1/scopes/:scope/retire', (ctx) => {
+    const result = backend.retireScope(ctx.principal, ctx.params.scope ?? '')
+    return { scope: result.scope, retired: result.retired }
+  })
+
+  // ---- 凭据派发（admin 专属）----
+  // 请求体里的 principal_id 是「被授权人」，不是「调用方」：
+  // 调用方身份仍然只来自 Authorization: Bearer，身份字段照旧一律 422。
+  // 令牌明文只在签发那一次返回，之后库里只剩哈希，谁也读不出来。
+  route('GET', '/v1/policy/principals', (ctx) => ({
+    principals: backend.listPrincipals(ctx.principal),
+  }))
+
+  route('POST', '/v1/credentials', (ctx) => {
+    const body = ctx.body
+    const principalId = str(body.principal_id)
+    if (!principalId) throw new BackendError('invalid', '缺少 principal_id（被授权主体）')
+    const issued = backend.issueCredential(ctx.principal, {
+      principalId,
+      tenant: str(body.tenant) ?? '',
+      label: str(body.label) ?? '',
+    })
+    return {
+      id: issued.id,
+      token: issued.token,
+      principal_id: issued.principalId,
+      tenant: issued.tenant,
+      label: issued.label,
+      issued_by: issued.issuedBy,
+      created_at: issued.createdAt,
+    }
+  })
+
+  route('GET', '/v1/credentials', (ctx) => ({
+    credentials: backend.listCredentials(ctx.principal).map((c) => ({
+      id: c.id,
+      principal_id: c.principalId,
+      tenant: c.tenant,
+      label: c.label,
+      issued_by: c.issuedBy,
+      created_at: c.createdAt,
+      last_used_at: c.lastUsedAt,
+      revoked_at: c.revokedAt,
+      status: c.revokedAt ? 'revoked' : 'active',
+    })),
+  }))
+
+  route('DELETE', '/v1/credentials/:id', (ctx) => {
+    const cred = backend.revokeCredential(ctx.principal, ctx.params.id!)
+    return { id: cred.id, revoked_at: cred.revokedAt, status: 'revoked' }
+  })
+
   // ---- 按 subject + predicate 定位（memory_forget 需要） ----
   route('GET', '/v1/facts', (ctx) => {
     const subject = ctx.query.get('subject') ?? ''
@@ -233,17 +303,100 @@ export function createApp(options: AppOptions) {
     return { facts: allowed }
   })
 
+  // ---- 浏览（管理台用）：列出当前主体可见的条目 ----
+  // 权限口径与召回同源（buildRecallFilter + buildFilterWhere），
+  // 「能浏览」不会比「能召回」多看到一条。
+  route('GET', '/v1/memories', (ctx) => {
+    const result = backend.listFacts(ctx.principal, {
+      ...(ctx.query.get('q') ? { query: ctx.query.get('q')! } : {}),
+      ...(ctx.query.get('scope') ? { scope: ctx.query.get('scope')! } : {}),
+      ...(num(ctx.query.get('limit')) !== undefined ? { limit: num(ctx.query.get('limit'))! } : {}),
+      ...(num(ctx.query.get('offset')) !== undefined ? { offset: num(ctx.query.get('offset'))! } : {}),
+      ...(ctx.query.get('include_pending') === '1' ? { includePending: true } : {}),
+      ...(ctx.query.get('include_expired') === '1' ? { includeExpired: true } : {}),
+    })
+    return {
+      facts: result.facts.map((f) => ({
+        id: f.id,
+        scope: f.scope,
+        kind: f.kind,
+        subject: f.subject ?? null,
+        predicate: f.predicate ?? null,
+        object: f.object ?? null,
+        content: f.content,
+        confidence: f.confidence,
+        importance: f.importance,
+        owner: f.owner,
+        classification: f.classification,
+        status: f.status,
+        source_event: f.sourceEvent ?? null,
+        source_session: f.sourceSession ?? null,
+        created_at: f.createdAt,
+        updated_at: f.updatedAt,
+        valid_from: f.validFrom ?? null,
+        valid_to: f.validTo ?? null,
+        superseded_by: f.supersededBy ?? null,
+      })),
+      total: result.total,
+      limit: num(ctx.query.get('limit')) ?? 50,
+      offset: num(ctx.query.get('offset')) ?? 0,
+      decision_trace: result.trace,
+    }
+  })
+
+  // ---- 详情（管理台用）：单条 + 顶替链 ----
+  route('GET', '/v1/memories/:id', (ctx) => {
+    const found = backend.provenance(ctx.principal, ctx.params.id!)
+    return {
+      fact: {
+        id: found.fact.id,
+        scope: found.fact.scope,
+        kind: found.fact.kind,
+        subject: found.fact.subject ?? null,
+        predicate: found.fact.predicate ?? null,
+        object: found.fact.object ?? null,
+        content: found.fact.content,
+        confidence: found.fact.confidence,
+        importance: found.fact.importance,
+        owner: found.fact.owner,
+        classification: found.fact.classification,
+        status: found.fact.status,
+        source_event: found.fact.sourceEvent ?? null,
+        source_session: found.fact.sourceSession ?? null,
+        created_at: found.fact.createdAt,
+        updated_at: found.fact.updatedAt,
+        valid_from: found.fact.validFrom ?? null,
+        valid_to: found.fact.validTo ?? null,
+        superseded_by: found.fact.supersededBy ?? null,
+      },
+      superseded: (found.superseded ?? []).map((f) => ({
+        id: f.id,
+        content: f.content,
+        object: f.object ?? null,
+        valid_to: f.validTo ?? null,
+        created_at: f.createdAt,
+      })),
+      supersedes: (found.supersedes ?? []).map((f) => ({
+        id: f.id,
+        content: f.content,
+        created_at: f.createdAt,
+      })),
+    }
+  })
+
   // ---- 召回 ----
   // 记忆块样式：只影响给模型看的文本，不影响检索、权限过滤与审计
   const blockStyle = (v: unknown): MemoryBlockStyle =>
     v === 'lean' || v === 'marked' ? v : 'full'
   route('POST', '/v1/recall', async (ctx) => {
     const body = ctx.body
+    if (str(body.session_scope)) assertSessionScope(str(body.session_scope)!)
     const query = String(body.query ?? '')
     const queryVector = embedder ? await safeEmbed(query) : null
     const result = backend.recall(ctx.principal, {
       query,
       ...(str(body.scope) ? { scope: str(body.scope)! } : {}),
+      ...(str(body.session_scope) ? { sessionScope: str(body.session_scope)! } : {}),
       ...(num(body.top_k) !== undefined ? { topK: num(body.top_k)! } : {}),
       ...(num(body.as_of) !== undefined ? { asOf: num(body.as_of)! } : {}),
       ...(num(body.budget_tokens) !== undefined ? { budgetTokens: num(body.budget_tokens)! } : {}),
@@ -270,7 +423,9 @@ export function createApp(options: AppOptions) {
     const predicate = String(body.predicate ?? '')
     if (!subject || !predicate) throw new BackendError('invalid', '需要 subject 与 predicate')
     const asOf = num(body.as_of) ?? Date.now()
-    const result = backend.history(ctx.principal, subject, predicate, asOf)
+    const sessionScope = str(body.session_scope)
+    if (sessionScope) assertSessionScope(sessionScope)
+    const result = backend.history(ctx.principal, subject, predicate, asOf, sessionScope ?? null)
     return {
       entries: result.entries,
       decision_trace: result.trace,
@@ -368,6 +523,25 @@ export function createApp(options: AppOptions) {
     return { records, cursor }
   })
 
+  // ---- 管理台页面（静态文件） ----
+  // 页面本身不含任何记忆数据；所有读写仍走上面的鉴权端点。
+  // 页面路径相对源码文件解析，打包（dist/）后依然找得到同名 ui/index.html。
+  const uiFile = fileURLToPath(new URL('../ui/index.html', import.meta.url))
+  route(
+    'GET',
+    '/ui',
+    () => {
+      let html: string
+      try {
+        html = readFileSync(uiFile, 'utf-8')
+      } catch {
+        throw new BackendError('not_found', '管理台页面不存在')
+      }
+      return { __html: html }
+    },
+    { public: true },
+  )
+
   // ---- 主体自述 ----
   route('GET', '/v1/whoami', (ctx) => backend.whoami(ctx.principal))
 
@@ -389,6 +563,17 @@ export function createApp(options: AppOptions) {
     const path = url.pathname
 
     const send = (status: number, payload: unknown) => {
+      // 静态页面（管理台）：直接按 HTML 返回，不做 JSON 包装
+      if (payload && typeof payload === 'object' && '__html' in payload) {
+        const html = String((payload as { __html: unknown }).__html)
+        res.writeHead(status, {
+          'content-type': 'text/html; charset=utf-8',
+          'content-length': Buffer.byteLength(html),
+          'cache-control': 'no-store',
+        })
+        res.end(html)
+        return
+      }
       const text = JSON.stringify(payload ?? {})
       res.writeHead(status, {
         'content-type': 'application/json; charset=utf-8',
@@ -448,7 +633,7 @@ export function createApp(options: AppOptions) {
       }
 
       const token = extractBearerToken(req.headers as Record<string, string | string[] | undefined>)
-      const principal = resolvePrincipal(token, policy, auth)
+      const principal = resolvePrincipal(token, policy, auth, (t) => backend.findCredentialByToken(t))
       if (!principal) {
         send(401, { error: 'unauthenticated', message: '缺少或无效的 Authorization: Bearer' })
         return
